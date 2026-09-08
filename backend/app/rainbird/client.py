@@ -1,0 +1,228 @@
+"""Async wrapper around pyrainbird for talking to the ESP-TM2 over the LAN.
+
+Design notes baked in from the Rain Bird local-API behavior:
+
+  * The controller talks to ONE client at a time and returns HTTP 503 (busy)
+    under load. The ESP-TM2 does NOT get pyrainbird's automatic retry wrapper,
+    so we serialize every call with a lock and retry-on-busy ourselves.
+  * The controller physically runs ONE zone at a time. Switching zones means
+    stop -> start; there is no reliable on-device queue. Verdant's scheduler
+    owns the run-queue instead (see app/scheduler/).
+  * `min_delay=0.1` enables pyrainbird's built-in 100 ms request pacing.
+
+This wrapper exposes a small, intention-revealing surface to the rest of the
+app and keeps pyrainbird's dataclasses from leaking upward.
+
+Requires: pyrainbird >= 6.5.0  (Python >= 3.13).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+
+import aiohttp
+from pyrainbird import async_client
+from pyrainbird.exceptions import (
+    RainbirdApiException,
+    RainbirdAuthException,
+    RainbirdDeviceBusyException,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+# pyrainbird's own inter-request pacing (seconds). 100 ms is the library default
+# for local controllers; keep it on for a polling app.
+_MIN_DELAY = 0.1
+
+# Our own retry-on-busy policy, since the TM2 doesn't get the library's retry.
+_BUSY_ATTEMPTS = 5
+_BUSY_BACKOFF_BASE = 0.75  # seconds; grows linearly per attempt
+
+
+class ControllerError(Exception):
+    """Base class for controller problems surfaced to the app layer."""
+
+
+class ControllerAuthError(ControllerError):
+    """Bad device password / 403."""
+
+
+class ControllerUnavailableError(ControllerError):
+    """Network problem, or busy after all retries."""
+
+
+@dataclass(frozen=True)
+class ControllerInfo:
+    model_name: str
+    model_code: str
+    max_zones: int
+    max_programs: int
+    supports_water_budget: bool
+
+
+@dataclass(frozen=True)
+class ControllerStatus:
+    """A snapshot of 'what is happening right now'."""
+
+    is_irrigating: bool
+    active_zone: int | None          # 1-based zone number, or None if idle
+    remaining_seconds: int           # remaining runtime for the active zone
+    rain_sensor_active: bool
+    rain_delay_days: int
+    seasonal_adjust: int             # water-budget %, 0-based per firmware
+
+
+class RainbirdClient:
+    """Serialized, retry-aware client for a single ESP-TM2 controller.
+
+    Owns its own aiohttp session. Use as an async context manager, or call
+    `connect()` / `close()` explicitly. All public methods are safe to call
+    from concurrent tasks: an internal lock guarantees one request in flight.
+    """
+
+    def __init__(self, host: str, password: str) -> None:
+        self._host = host
+        self._password = password
+        self._session: aiohttp.ClientSession | None = None
+        self._controller: async_client.AsyncRainbirdController | None = None
+        self._lock = asyncio.Lock()
+        self._info: ControllerInfo | None = None
+
+    async def __aenter__(self) -> "RainbirdClient":
+        await self.connect()
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+    async def connect(self) -> ControllerInfo:
+        """Open the session and probe the controller. Returns basic info.
+
+        `create_controller` auto-discovers HTTPS (LNK2) then HTTP (LNK1) and
+        validates the password by fetching model/version.
+        """
+        if self._session is None:
+            self._session = aiohttp.ClientSession()
+        try:
+            self._controller = await async_client.create_controller(
+                self._session, self._host, self._password, min_delay=_MIN_DELAY
+            )
+            model = await self._controller.get_model_and_version()
+        except RainbirdAuthException as err:
+            await self.close()
+            raise ControllerAuthError("Bad device password") from err
+        except (RainbirdApiException, aiohttp.ClientError, OSError) as err:
+            await self.close()
+            raise ControllerUnavailableError(str(err)) from err
+
+        mi = model.model_info
+        self._info = ControllerInfo(
+            model_name=model.model_name,
+            model_code=model.model_code,
+            max_zones=mi.max_stations,
+            max_programs=mi.max_programs,
+            supports_water_budget=mi.supports_water_budget,
+        )
+        _LOGGER.info(
+            "Connected to %s (%d zones, %d programs)",
+            self._info.model_name, self._info.max_zones, self._info.max_programs,
+        )
+        return self._info
+
+    async def close(self) -> None:
+        if self._session is not None:
+            await self._session.close()
+        self._session = None
+        self._controller = None
+
+    @property
+    def info(self) -> ControllerInfo:
+        if self._info is None:
+            raise ControllerError("Not connected; call connect() first")
+        return self._info
+
+    # -- request plumbing ---------------------------------------------------
+
+    async def _call(self, coro_factory):
+        """Run one controller coroutine under the lock, retrying on busy.
+
+        `coro_factory` is a zero-arg callable returning a fresh coroutine, so
+        we can re-invoke it on each retry.
+        """
+        if self._controller is None:
+            raise ControllerError("Not connected; call connect() first")
+
+        async with self._lock:
+            last_err: Exception | None = None
+            for attempt in range(1, _BUSY_ATTEMPTS + 1):
+                try:
+                    return await coro_factory()
+                except RainbirdDeviceBusyException as err:
+                    last_err = err
+                    delay = _BUSY_BACKOFF_BASE * attempt
+                    _LOGGER.debug(
+                        "Controller busy (attempt %d/%d), retrying in %.2fs",
+                        attempt, _BUSY_ATTEMPTS, delay,
+                    )
+                    await asyncio.sleep(delay)
+                except RainbirdAuthException as err:
+                    raise ControllerAuthError("Bad device password") from err
+                except (RainbirdApiException, aiohttp.ClientError, OSError) as err:
+                    raise ControllerUnavailableError(str(err)) from err
+            raise ControllerUnavailableError(
+                f"Controller busy after {_BUSY_ATTEMPTS} attempts"
+            ) from last_err
+
+    # -- reads --------------------------------------------------------------
+
+    async def available_zones(self) -> list[int]:
+        stations = await self._call(lambda: self._controller.get_available_stations())
+        return sorted(stations.active_set)
+
+    async def status(self) -> ControllerStatus:
+        """One consolidated snapshot for the live UI / scheduler."""
+        state = await self._call(
+            lambda: self._controller.get_combined_controller_state()
+        )
+        rain_sensor = await self._call(
+            lambda: self._controller.get_rain_sensor_state()
+        )
+        active = state.active_station or None
+        return ControllerStatus(
+            is_irrigating=bool(state.irrigation_state),
+            active_zone=active,
+            remaining_seconds=int(state.remaining_runtime or 0),
+            rain_sensor_active=bool(rain_sensor),
+            rain_delay_days=int(state.delay_setting or 0),
+            seasonal_adjust=int(state.seasonal_adjust or 0),
+        )
+
+    async def running_zones(self) -> list[int]:
+        states = await self._call(lambda: self._controller.get_zone_states())
+        return sorted(states.active_set)
+
+    # -- writes / control ---------------------------------------------------
+
+    async def start_zone(self, zone: int, minutes: int) -> None:
+        """Manually run one zone for `minutes`. Whole-number minutes only."""
+        if minutes <= 0:
+            raise ValueError("minutes must be positive")
+        await self._call(lambda: self._controller.irrigate_zone(zone, minutes))
+
+    async def stop_all(self) -> None:
+        await self._call(lambda: self._controller.stop_irrigation())
+
+    async def set_rain_delay(self, days: int) -> None:
+        await self._call(lambda: self._controller.set_rain_delay(max(0, days)))
+
+    # -- importing existing on-controller schedules -------------------------
+
+    async def read_builtin_schedule(self):
+        """Read the controller's A/B/C programs (for one-time import).
+
+        Returns pyrainbird's `Schedule` object. This is a heavy call (many
+        serial commands) — only used during setup/import, never in a loop.
+        """
+        return await self._call(lambda: self._controller.get_schedule())
