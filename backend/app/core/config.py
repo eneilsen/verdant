@@ -53,6 +53,10 @@ class Settings(BaseSettings):
 
     # --- features ---
     usage_tracking_enabled: bool = True       # analytics/water-usage is opt-in
+    demo_mode: bool = Field(
+        default=False,
+        description="Use an in-memory fake controller (no hardware needed)",
+    )
 
 
 @lru_cache

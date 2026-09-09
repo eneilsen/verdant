@@ -48,6 +48,8 @@ class ControllerManager:
 
     @property
     def is_configured(self) -> bool:
+        if self._settings.demo_mode:
+            return True
         return bool(self._settings.controller_host and self._settings.controller_password)
 
     @property
@@ -56,6 +58,15 @@ class ControllerManager:
 
     async def connect(self) -> None:
         """Attempt to connect. Never raises — records error instead."""
+        if self._settings.demo_mode:
+            from app.rainbird.fake import FakeController
+
+            client = FakeController()
+            self._info = await client.connect()
+            self._client = client  # type: ignore[assignment]  # duck-typed
+            self._last_error = None
+            _LOGGER.info("Controller connected: %s (DEMO MODE)", self._info.model_name)
+            return
         if not self.is_configured:
             self._last_error = "Controller host/password not configured"
             return

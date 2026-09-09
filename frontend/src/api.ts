@@ -1,0 +1,38 @@
+import type { Status, Zone, ZoneUpdate } from "./types";
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = body.detail ?? detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  getStatus: () => fetch("/api/status").then((r) => json<Status>(r)),
+  getZones: () => fetch("/api/zones").then((r) => json<Zone[]>(r)),
+  syncZones: () =>
+    fetch("/api/zones/sync", { method: "POST" }).then((r) => json<Zone[]>(r)),
+  patchZone: (number: number, update: ZoneUpdate) =>
+    fetch(`/api/zones/${number}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(update),
+    }).then((r) => json<Zone>(r)),
+  startZone: (zone_number: number, minutes: number) =>
+    fetch("/api/control/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ zone_number, minutes }),
+    }).then((r) => json<{ ok: boolean; run_id: number }>(r)),
+  stopAll: () =>
+    fetch("/api/control/stop", { method: "POST" }).then((r) =>
+      json<{ ok: boolean }>(r),
+    ),
+};
