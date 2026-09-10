@@ -140,6 +140,11 @@ class ControllerManager:
     def status_snapshot(self) -> dict:
         """Cheap, non-blocking view for the API (uses last poll)."""
         s = self._last_status
+        remaining = s.remaining_seconds if s else 0
+        # This firmware doesn't report remaining time; derive it from our own
+        # run log so the UI can show a real countdown for runs we started.
+        if s and s.is_irrigating and s.active_zone and remaining == 0:
+            remaining = self._derive_remaining_seconds(s.active_zone)
         return {
             "configured": self.is_configured,
             "connected": self.is_connected,
@@ -149,10 +154,31 @@ class ControllerManager:
             "max_zones": self._info.max_zones if self._info else None,
             "is_irrigating": s.is_irrigating if s else False,
             "active_zone": s.active_zone if s else None,
-            "remaining_seconds": s.remaining_seconds if s else 0,
+            "remaining_seconds": remaining,
             "rain_sensor_active": s.rain_sensor_active if s else False,
             "rain_delay_days": s.rain_delay_days if s else 0,
         }
+
+    def _derive_remaining_seconds(self, active_zone_number: int) -> int:
+        """Remaining seconds for the active zone, from the open RunEvent."""
+        with Session(engine) as session:
+            zone = session.exec(
+                select(Zone).where(Zone.number == active_zone_number)
+            ).first()
+            zone_id = zone.id if zone else active_zone_number
+            run = session.exec(
+                select(RunEvent)
+                .where(RunEvent.zone_id == zone_id)
+                .where(RunEvent.status == RunStatus.RUNNING)
+                .order_by(RunEvent.started_at.desc())
+            ).first()
+        if run is None:
+            return 0
+        started = run.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        elapsed = (_utcnow() - started).total_seconds()
+        return max(0, int(run.requested_minutes * 60 - elapsed))
 
     # -- control ------------------------------------------------------------
 
