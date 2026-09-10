@@ -128,6 +128,22 @@ class RunEvent(SQLModel, table=True):
     gallons_estimate: float | None = None
 
 
+class AppSetting(SQLModel, table=True):
+    """Single-row (id=1) runtime configuration, editable from the UI.
+
+    Any field left NULL falls back to the corresponding environment/.env value
+    (see services/settings_service.py). This lets the Settings page override
+    connection + preferences without hand-editing .env.
+    """
+
+    id: int | None = Field(default=1, primary_key=True)
+    controller_host: str | None = None
+    controller_password: str | None = None   # write-only via API; never returned
+    demo_mode: bool | None = None
+    timezone: str | None = None
+    usage_tracking_enabled: bool | None = None
+
+
 class UtilityBill(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     period_start: datetime = Field(index=True)

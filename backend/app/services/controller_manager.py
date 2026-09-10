@@ -24,11 +24,13 @@ from app.core.config import Settings
 from app.core.db import engine
 from app.models import RunEvent, RunSource, RunStatus, Zone
 from app.rainbird.client import (
+    ControllerAuthError,
     ControllerError,
     ControllerInfo,
     ControllerStatus,
     RainbirdClient,
 )
+from app.services.settings_service import get_effective
 from app.services.usage import estimate_run_gallons
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,9 +50,8 @@ class ControllerManager:
 
     @property
     def is_configured(self) -> bool:
-        if self._settings.demo_mode:
-            return True
-        return bool(self._settings.controller_host and self._settings.controller_password)
+        cfg = get_effective()
+        return cfg.demo_mode or bool(cfg.controller_host and cfg.controller_password)
 
     @property
     def is_connected(self) -> bool:
@@ -58,7 +59,8 @@ class ControllerManager:
 
     async def connect(self) -> None:
         """Attempt to connect. Never raises — records error instead."""
-        if self._settings.demo_mode:
+        cfg = get_effective()
+        if cfg.demo_mode:
             from app.rainbird.fake import FakeController
 
             client = FakeController()
@@ -67,12 +69,12 @@ class ControllerManager:
             self._last_error = None
             _LOGGER.info("Controller connected: %s (DEMO MODE)", self._info.model_name)
             return
-        if not self.is_configured:
+        if not (cfg.controller_host and cfg.controller_password):
+            self._client = None
+            self._info = None
             self._last_error = "Controller host/password not configured"
             return
-        client = RainbirdClient(
-            self._settings.controller_host, self._settings.controller_password
-        )
+        client = RainbirdClient(cfg.controller_host, cfg.controller_password)
         try:
             self._info = await client.connect()
             self._client = client
@@ -88,6 +90,33 @@ class ControllerManager:
         if self._client is not None:
             await self._client.close()
         self._client = None
+
+    async def reconnect(self) -> None:
+        """Drop the current connection and reconnect with the latest config."""
+        await self.close()
+        self._info = None
+        self._last_status = None
+        await self.connect()
+
+    async def test_connection(self, host: str, password: str) -> dict:
+        """Try given credentials without disturbing the live connection."""
+        client = RainbirdClient(host, password)
+        try:
+            info = await client.connect()
+            zones = await client.available_zones()
+            return {
+                "ok": True,
+                "model": info.model_name,
+                "max_zones": info.max_zones,
+                "programs": info.max_programs,
+                "zones": zones,
+            }
+        except ControllerAuthError:
+            return {"ok": False, "error": "Password rejected by the controller (403)."}
+        except ControllerError as err:
+            return {"ok": False, "error": str(err)}
+        finally:
+            await client.close()
 
     async def _require_client(self) -> RainbirdClient:
         if self._client is None:
@@ -114,6 +143,7 @@ class ControllerManager:
         return {
             "configured": self.is_configured,
             "connected": self.is_connected,
+            "demo_mode": get_effective().demo_mode,
             "error": self._last_error,
             "model": self._info.model_name if self._info else None,
             "max_zones": self._info.max_zones if self._info else None,

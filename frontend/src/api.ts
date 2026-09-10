@@ -1,4 +1,11 @@
-import type { Status, Zone, ZoneUpdate } from "./types";
+import type {
+  Settings,
+  SettingsUpdate,
+  Status,
+  TestResult,
+  Zone,
+  ZoneUpdate,
+} from "./types";
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -35,4 +42,17 @@ export const api = {
     fetch("/api/control/stop", { method: "POST" }).then((r) =>
       json<{ ok: boolean }>(r),
     ),
+  getSettings: () => fetch("/api/settings").then((r) => json<Settings>(r)),
+  updateSettings: (update: SettingsUpdate) =>
+    fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(update),
+    }).then((r) => json<Settings>(r)),
+  testConnection: (host?: string, password?: string) =>
+    fetch("/api/settings/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host, password }),
+    }).then((r) => json<TestResult>(r)),
 };

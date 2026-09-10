@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import routes_control, routes_status, routes_zones
+from app.api import routes_control, routes_settings, routes_status, routes_zones
 from app.core.config import get_settings
 from app.core.db import init_db
 from app.services.controller_manager import init_manager
@@ -69,6 +69,7 @@ app.add_middleware(
 app.include_router(routes_status.router)
 app.include_router(routes_zones.router)
 app.include_router(routes_control.router)
+app.include_router(routes_settings.router)
 
 
 @app.get("/")

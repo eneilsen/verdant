@@ -5,6 +5,7 @@ import { Droplets } from "./components/Droplets";
 import { StatusHero } from "./components/StatusHero";
 import { ZoneCard } from "./components/ZoneCard";
 import { ZoneConfigModal } from "./components/ZoneConfigModal";
+import { SettingsView } from "./components/SettingsView";
 
 function ComingSoon({ title, icon, blurb }: { title: string; icon: string; blurb: string }) {
   return (
@@ -29,6 +30,7 @@ export function App() {
   const [configZone, setConfigZone] = useState<Zone | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [view, setView] = useState<"home" | "settings">("home");
   const activeRef = useRef<number | null>(null);
 
   const flash = (msg: string) => {
@@ -126,6 +128,34 @@ export function App() {
     <div className="min-h-dvh">
       <Droplets />
       <main className="mx-auto max-w-5xl px-4 py-6 sm:py-10">
+        <nav className="mb-4 flex items-center justify-end gap-2">
+          {status?.demo_mode && (
+            <span className="mr-auto rounded-full bg-sun-400/20 px-3 py-1 text-xs font-medium text-sun-400">
+              demo mode
+            </span>
+          )}
+          <button
+            onClick={() => setView(view === "settings" ? "home" : "settings")}
+            className={`rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
+              view === "settings" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
+            }`}
+          >
+            ⚙ Settings
+          </button>
+        </nav>
+
+        {view === "settings" ? (
+          <SettingsView
+            onClose={() => setView("home")}
+            onSaved={() => {
+              setView("home");
+              flash("Settings saved");
+              pollStatus();
+              loadZones();
+            }}
+          />
+        ) : (
+        <>
         <StatusHero
           status={status}
           zones={zones}
@@ -187,6 +217,8 @@ export function App() {
         <footer className="mt-10 text-center text-xs text-moss-100/40">
           Verdant · self-hosted Rain Bird control
         </footer>
+        </>
+        )}
       </main>
 
       {configZone && (

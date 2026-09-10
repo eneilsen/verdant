@@ -3,6 +3,7 @@ export type ZoneType = "spray" | "rotor" | "drip" | "bubbler" | "unknown";
 export interface Status {
   configured: boolean;
   connected: boolean;
+  demo_mode: boolean;
   error: string | null;
   model: string | null;
   max_zones: number | null;
@@ -26,6 +27,31 @@ export interface Zone {
   resolved_flow_gpm: number;
   calibration_factor: number;
   notes: string;
+}
+
+export interface Settings {
+  controller_host: string | null;
+  controller_password_set: boolean;
+  demo_mode: boolean;
+  timezone: string;
+  usage_tracking_enabled: boolean;
+}
+
+export interface SettingsUpdate {
+  controller_host?: string | null;
+  controller_password?: string | null;
+  demo_mode?: boolean;
+  timezone?: string;
+  usage_tracking_enabled?: boolean;
+}
+
+export interface TestResult {
+  ok: boolean;
+  model?: string;
+  max_zones?: number;
+  programs?: number;
+  zones?: number[];
+  error?: string;
 }
 
 export interface ZoneUpdate {

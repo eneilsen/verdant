@@ -1,6 +1,7 @@
 """Model exports. Importing this module registers all tables on the metadata."""
 
 from app.models.tables import (
+    AppSetting,
     RunEvent,
     RunSource,
     RunStatus,
@@ -13,6 +14,7 @@ from app.models.tables import (
 )
 
 __all__ = [
+    "AppSetting",
     "RunEvent",
     "RunSource",
     "RunStatus",
