@@ -26,8 +26,11 @@ def resolve_flow_gpm(zone: Zone) -> float:
     """Best available flow rate (GPM) for a zone, honoring user overrides."""
     if zone.flow_gpm_override is not None:
         return zone.flow_gpm_override
-    if zone.zone_type == ZoneType.DRIP and zone.zone_total_gph is not None:
-        return zone.zone_total_gph / 60.0
+    # Drip is always rated by total GPH; never fall back to spray-head math.
+    if zone.zone_type == ZoneType.DRIP:
+        if zone.zone_total_gph is not None:
+            return zone.zone_total_gph / 60.0
+        return default_flow_gpm(ZoneType.DRIP)
     if zone.head_count is not None and zone.per_head_gpm is not None:
         return zone.head_count * zone.per_head_gpm
     return default_flow_gpm(zone.zone_type, zone.head_count)
