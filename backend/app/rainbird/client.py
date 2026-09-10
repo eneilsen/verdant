@@ -28,6 +28,7 @@ from pyrainbird.exceptions import (
     RainbirdApiException,
     RainbirdAuthException,
     RainbirdDeviceBusyException,
+    RainbirdDeviceNackError,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,6 +52,10 @@ class ControllerAuthError(ControllerError):
 
 class ControllerUnavailableError(ControllerError):
     """Network problem, or busy after all retries."""
+
+
+class ControllerNackError(ControllerError):
+    """The device NACK'd a command (often: command unsupported on this firmware)."""
 
 
 @dataclass(frozen=True)
@@ -169,6 +174,10 @@ class RainbirdClient:
                     await asyncio.sleep(delay)
                 except RainbirdAuthException as err:
                     raise ControllerAuthError("Bad device password") from err
+                except RainbirdDeviceNackError as err:
+                    # Command not supported / rejected by this firmware. Not a
+                    # connectivity problem, so callers can choose to fall back.
+                    raise ControllerNackError(str(err)) from err
                 except (RainbirdApiException, aiohttp.ClientError, OSError) as err:
                     raise ControllerUnavailableError(str(err)) from err
             raise ControllerUnavailableError(
@@ -182,22 +191,56 @@ class RainbirdClient:
         return sorted(stations.active_set)
 
     async def status(self) -> ControllerStatus:
-        """One consolidated snapshot for the live UI / scheduler."""
-        state = await self._call(
-            lambda: self._controller.get_combined_controller_state()
+        """One consolidated snapshot for the live UI / scheduler.
+
+        Prefers the rich combined-state call, but some ESP-TM2 firmwares NACK
+        it, so we fall back to per-zone reads. `remaining_seconds` is only
+        available from the combined call; when we fall back it's 0, and the
+        app derives remaining time from its own run log instead.
+        """
+        active_zone: int | None = None
+        is_irrigating = False
+        remaining = 0
+        seasonal = 0
+        rain_delay = 0
+
+        try:
+            state = await self._call(
+                lambda: self._controller.get_combined_controller_state()
+            )
+            active_zone = state.active_station or None
+            is_irrigating = bool(state.irrigation_state)
+            remaining = int(state.remaining_runtime or 0)
+            seasonal = int(state.seasonal_adjust or 0)
+            rain_delay = int(state.delay_setting or 0)
+        except ControllerNackError:
+            # Firmware doesn't support the combined call: compose from parts.
+            states = await self._call(lambda: self._controller.get_zone_states())
+            active = sorted(states.active_set)
+            active_zone = active[0] if active else None
+            is_irrigating = bool(active)
+            rain_delay = await self._safe_int(
+                lambda: self._controller.get_rain_delay()
+            )
+
+        rain_sensor = bool(
+            await self._safe_int(lambda: self._controller.get_rain_sensor_state())
         )
-        rain_sensor = await self._call(
-            lambda: self._controller.get_rain_sensor_state()
-        )
-        active = state.active_station or None
         return ControllerStatus(
-            is_irrigating=bool(state.irrigation_state),
-            active_zone=active,
-            remaining_seconds=int(state.remaining_runtime or 0),
-            rain_sensor_active=bool(rain_sensor),
-            rain_delay_days=int(state.delay_setting or 0),
-            seasonal_adjust=int(state.seasonal_adjust or 0),
+            is_irrigating=is_irrigating,
+            active_zone=active_zone,
+            remaining_seconds=remaining,
+            rain_sensor_active=rain_sensor,
+            rain_delay_days=rain_delay,
+            seasonal_adjust=seasonal,
         )
+
+    async def _safe_int(self, coro_factory) -> int:
+        """Run a read that may be unsupported; return 0 on NACK instead of failing."""
+        try:
+            return int(await self._call(coro_factory) or 0)
+        except ControllerNackError:
+            return 0
 
     async def running_zones(self) -> list[int]:
         states = await self._call(lambda: self._controller.get_zone_states())
