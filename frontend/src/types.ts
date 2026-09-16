@@ -29,6 +29,57 @@ export interface Zone {
   notes: string;
 }
 
+export type ScheduleFrequency = "days_of_week" | "interval" | "odd" | "even";
+
+export interface ScheduleZoneIn {
+  zone_number: number;
+  duration_minutes: number;
+}
+
+export interface ScheduleZoneRead extends ScheduleZoneIn {
+  zone_name: string;
+  order_index: number;
+}
+
+export interface Schedule {
+  id: number;
+  name: string;
+  enabled: boolean;
+  start_time: string; // "HH:MM"
+  frequency: ScheduleFrequency;
+  days: string[]; // ["mon","tue",...]
+  interval_days: number | null;
+  anchor_date: string | null; // "YYYY-MM-DD"
+  seasonal_adjust_pct: number;
+  skip_if_rain: boolean;
+  zones: ScheduleZoneRead[];
+  total_minutes: number;
+  estimated_gallons: number | null;
+  next_run: string | null; // ISO datetime
+}
+
+export interface ScheduleInput {
+  name: string;
+  enabled: boolean;
+  start_time: string;
+  frequency: ScheduleFrequency;
+  days: string[];
+  interval_days: number | null;
+  anchor_date: string | null;
+  seasonal_adjust_pct: number;
+  skip_if_rain: boolean;
+  zones: ScheduleZoneIn[];
+}
+
+export interface QueueItem {
+  schedule_id: number;
+  schedule_name: string;
+  zone_number: number;
+  zone_name: string;
+  minutes: number;
+  status: "running" | "queued";
+}
+
 export interface Settings {
   controller_host: string | null;
   controller_password_set: boolean;

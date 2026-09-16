@@ -6,6 +6,7 @@ import { StatusHero } from "./components/StatusHero";
 import { ZoneCard } from "./components/ZoneCard";
 import { ZoneConfigModal } from "./components/ZoneConfigModal";
 import { SettingsView } from "./components/SettingsView";
+import { SchedulesView } from "./components/SchedulesView";
 
 function ComingSoon({ title, icon, blurb }: { title: string; icon: string; blurb: string }) {
   return (
@@ -30,7 +31,7 @@ export function App() {
   const [configZone, setConfigZone] = useState<Zone | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [view, setView] = useState<"home" | "settings">("home");
+  const [view, setView] = useState<"home" | "settings" | "schedules">("home");
   const activeRef = useRef<number | null>(null);
 
   const flash = (msg: string) => {
@@ -135,6 +136,14 @@ export function App() {
             </span>
           )}
           <button
+            onClick={() => setView(view === "schedules" ? "home" : "schedules")}
+            className={`rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
+              view === "schedules" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
+            }`}
+          >
+            📅 Schedules
+          </button>
+          <button
             onClick={() => setView(view === "settings" ? "home" : "settings")}
             className={`rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
               view === "settings" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
@@ -154,6 +163,8 @@ export function App() {
               loadZones();
             }}
           />
+        ) : view === "schedules" ? (
+          <SchedulesView zones={zones} onFlash={flash} />
         ) : (
         <>
         <StatusHero
@@ -202,11 +213,22 @@ export function App() {
         )}
 
         <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ComingSoon
-            title="Schedules"
-            icon="📅"
-            blurb="Unlimited schedules with a run-queue that honors one-zone-at-a-time — the whole reason we're here. Days-of-week, intervals, odd/even, rain-skip."
-          />
+          <button
+            onClick={() => setView("schedules")}
+            className="glass rounded-xl2 p-6 text-left transition hover:-translate-y-0.5"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">📅</span>
+              <h2 className="font-display text-xl text-white">Schedules</h2>
+              <span className="ml-auto rounded-full bg-moss-500/20 px-3 py-1 text-xs text-moss-300">
+                manage →
+              </span>
+            </div>
+            <p className="mt-2 text-sm text-moss-100/60">
+              Unlimited schedules, run one zone at a time by Verdant's own
+              queue — days-of-week, intervals, odd/even, and rain-skip.
+            </p>
+          </button>
           <ComingSoon
             title="Water usage"
             icon="📊"

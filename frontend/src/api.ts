@@ -1,4 +1,7 @@
 import type {
+  QueueItem,
+  Schedule,
+  ScheduleInput,
   Settings,
   SettingsUpdate,
   Status,
@@ -55,4 +58,27 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ host, password }),
     }).then((r) => json<TestResult>(r)),
+
+  getSchedules: () => fetch("/api/schedules").then((r) => json<Schedule[]>(r)),
+  createSchedule: (input: ScheduleInput) =>
+    fetch("/api/schedules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }).then((r) => json<Schedule>(r)),
+  updateSchedule: (id: number, input: Partial<ScheduleInput>) =>
+    fetch(`/api/schedules/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }).then((r) => json<Schedule>(r)),
+  deleteSchedule: (id: number) =>
+    fetch(`/api/schedules/${id}`, { method: "DELETE" }).then((r) =>
+      json<{ ok: boolean }>(r),
+    ),
+  runScheduleNow: (id: number) =>
+    fetch(`/api/schedules/${id}/run_now`, { method: "POST" }).then((r) =>
+      json<{ ok: boolean }>(r),
+    ),
+  getQueue: () => fetch("/api/schedules/queue").then((r) => json<QueueItem[]>(r)),
 };
