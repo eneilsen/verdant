@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from app.core.irrigation_defaults import ZoneType
+from app.models import ScheduleFrequency
 
 
 class ZoneUpdate(BaseModel):
@@ -46,6 +47,72 @@ class TestConnectionRequest(BaseModel):
 
     host: str | None = None
     password: str | None = None
+
+
+class ScheduleZoneIn(BaseModel):
+    zone_number: int = Field(ge=1)
+    duration_minutes: int = Field(ge=1, le=360)
+
+
+class ScheduleZoneRead(BaseModel):
+    zone_number: int
+    zone_name: str
+    duration_minutes: int
+    order_index: int
+
+
+class ScheduleCreate(BaseModel):
+    name: str
+    enabled: bool = True
+    start_time: str = Field(description="Local 24h time, HH:MM")
+    frequency: ScheduleFrequency = ScheduleFrequency.DAYS_OF_WEEK
+    days: list[str] = Field(
+        default_factory=list, description="e.g. ['mon','wed','fri']; frequency=days_of_week"
+    )
+    interval_days: int | None = Field(default=None, ge=1, le=60)
+    anchor_date: str | None = Field(default=None, description="YYYY-MM-DD; frequency=interval")
+    seasonal_adjust_pct: int = Field(default=100, ge=10, le=200)
+    skip_if_rain: bool = True
+    zones: list[ScheduleZoneIn]
+
+
+class ScheduleUpdate(BaseModel):
+    name: str | None = None
+    enabled: bool | None = None
+    start_time: str | None = None
+    frequency: ScheduleFrequency | None = None
+    days: list[str] | None = None
+    interval_days: int | None = None
+    anchor_date: str | None = None
+    seasonal_adjust_pct: int | None = Field(default=None, ge=10, le=200)
+    skip_if_rain: bool | None = None
+    zones: list[ScheduleZoneIn] | None = None
+
+
+class ScheduleRead(BaseModel):
+    id: int
+    name: str
+    enabled: bool
+    start_time: str
+    frequency: ScheduleFrequency
+    days: list[str]
+    interval_days: int | None
+    anchor_date: str | None
+    seasonal_adjust_pct: int
+    skip_if_rain: bool
+    zones: list[ScheduleZoneRead]
+    total_minutes: int
+    estimated_gallons: float | None
+    next_run: str | None
+
+
+class QueueItemRead(BaseModel):
+    schedule_id: int
+    schedule_name: str
+    zone_number: int
+    zone_name: str
+    minutes: int
+    status: str
 
 
 class ZoneReadout(BaseModel):

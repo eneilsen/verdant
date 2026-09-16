@@ -16,9 +16,16 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import routes_control, routes_settings, routes_status, routes_zones
+from app.api import (
+    routes_control,
+    routes_schedules,
+    routes_settings,
+    routes_status,
+    routes_zones,
+)
 from app.core.config import get_settings
 from app.core.db import init_db
+from app.scheduler.engine import init_scheduler
 from app.services.controller_manager import init_manager
 
 logging.basicConfig(level=logging.INFO)
@@ -45,6 +52,10 @@ async def lifespan(app: FastAPI):
     app.state.manager = manager
     await manager.connect()  # tolerant: app boots even if controller is offline
 
+    scheduler = init_scheduler(manager)
+    app.state.scheduler = scheduler
+    await scheduler.start()
+
     poll_task = asyncio.create_task(_poll_loop(app), name="verdant-poll")
     try:
         yield
@@ -52,6 +63,7 @@ async def lifespan(app: FastAPI):
         poll_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await poll_task
+        await scheduler.stop()
         await manager.close()
 
 
@@ -70,6 +82,7 @@ app.include_router(routes_status.router)
 app.include_router(routes_zones.router)
 app.include_router(routes_control.router)
 app.include_router(routes_settings.router)
+app.include_router(routes_schedules.router)
 
 
 @app.get("/")
