@@ -46,11 +46,14 @@ export function ZoneConfigModal({ zone, onClose, onSave }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-end sm:place-items-center bg-black/50 backdrop-blur-sm animate-rise"
+      className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-black/50 p-4 backdrop-blur-sm animate-rise sm:p-8"
       onClick={onClose}
     >
+      {/* margin:auto centers when it fits and, unlike grid place-items-center,
+          collapses to 0 (top-aligned + scrollable) instead of clipping when
+          the content is taller than the viewport. */}
       <div
-        className="glass w-full max-w-md rounded-t-xl2 sm:rounded-xl2 p-6"
+        className="glass m-auto w-full max-w-md rounded-xl2 p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
