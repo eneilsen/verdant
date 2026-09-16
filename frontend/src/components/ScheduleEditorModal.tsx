@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { Schedule, ScheduleFrequency, ScheduleInput, ScheduleZoneIn, Zone } from "../types";
 import { Toggle } from "./Toggle";
 
@@ -123,7 +124,12 @@ export function ScheduleEditorModal({ zones, schedule, onClose, onSave }: Props)
     }
   }
 
-  return (
+  // Portal straight to <body>: this overlay must be fixed to the real
+  // viewport, and any ancestor with a non-"none" transform (e.g. a
+  // .animate-rise section, once its entry animation finishes and holds via
+  // fill-mode) would otherwise become its containing block, shrinking
+  // "inset-0" down to that ancestor's own content box instead of the screen.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-black/50 p-4 backdrop-blur-sm animate-rise sm:p-8"
       onClick={onClose}
@@ -330,6 +336,7 @@ export function ScheduleEditorModal({ zones, schedule, onClose, onSave }: Props)
           {saving ? "Saving…" : editing ? "Save changes" : "Create schedule"}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

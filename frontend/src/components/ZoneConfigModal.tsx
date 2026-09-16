@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { Zone, ZoneType, ZoneUpdate } from "../types";
 import { ZONE_META, ZONE_TYPE_ORDER } from "../zoneMeta";
 
@@ -44,7 +45,9 @@ export function ZoneConfigModal({ zone, onClose, onSave }: Props) {
     }
   }
 
-  return (
+  // Portal straight to <body> so this overlay is always fixed to the real
+  // viewport, regardless of any ancestor's transform (see ScheduleEditorModal).
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-black/50 p-4 backdrop-blur-sm animate-rise sm:p-8"
       onClick={onClose}
@@ -156,6 +159,7 @@ export function ZoneConfigModal({ zone, onClose, onSave }: Props) {
           {saving ? "Saving…" : "Save zone"}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
