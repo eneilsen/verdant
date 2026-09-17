@@ -58,6 +58,10 @@ export function ZoneConfigModal({ zone, onClose, onSave }: Props) {
 
   const dripTotalGph = segments.reduce((sum, s) => sum + s.emitter_gph * s.emitter_count, 0);
 
+  // Collapsed by default — a full tree-by-tree breakdown is a lot to look at
+  // every time you just want to glance at or tweak a zone's flow.
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+
   function addSegment() {
     setSegments((rows) => [...rows, { label: "", emitter_gph: 0.8, emitter_count: 4 }]);
   }
@@ -66,6 +70,17 @@ export function ZoneConfigModal({ zone, onClose, onSave }: Props) {
   }
   function removeSegment(i: number) {
     setSegments((rows) => rows.filter((_, idx) => idx !== i));
+  }
+  function switchToSimple() {
+    if (
+      segments.length > 0 &&
+      !window.confirm("Clear the per-tree breakdown and switch to a single number?")
+    ) {
+      return;
+    }
+    if (dripTotalGph > 0) setTotalGph(dripTotalGph.toFixed(1));
+    setSegments([]);
+    setCalculatorOpen(false);
   }
 
   async function save() {
@@ -140,81 +155,122 @@ export function ZoneConfigModal({ zone, onClose, onSave }: Props) {
 
         {isDrip ? (
           <div className="mt-4">
-            <div className="flex items-baseline justify-between">
-              <label className="text-xs text-moss-100/60">Drip lines / trees</label>
-              {segments.length > 0 && (
-                <span className="font-display text-lg text-water-300">
-                  {dripTotalGph.toFixed(1)} GPH
-                </span>
+            <div className="flex items-center justify-between">
+              <label className="text-xs text-moss-100/60">Flow rate</label>
+              {!calculatorOpen && (
+                <button
+                  onClick={() => setCalculatorOpen(true)}
+                  className="flex items-center gap-1 rounded-full bg-water-500/15 px-2.5 py-1 text-xs text-water-300 transition hover:bg-water-500/25"
+                >
+                  🧮 {segments.length > 0 ? `Edit ${segments.length} lines` : "Build from trees"}
+                </button>
               )}
             </div>
-            <p className="mt-1 text-xs text-moss-100/50">
-              One row per tree or run — add a row when you add a tree instead
-              of redoing the math.
-            </p>
 
-            <div className="mt-2 space-y-2">
-              {segments.map((seg, i) => (
-                <div key={i} className="rounded-xl bg-black/20 p-2.5">
-                  <div className="flex items-center gap-2">
-                    <input
-                      value={seg.label}
-                      onChange={(e) => updateSegment(i, { label: e.target.value })}
-                      placeholder="e.g. Peach tree #1"
-                      className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-sm text-white outline-none"
-                    />
-                    <button
-                      onClick={() => removeSegment(i)}
-                      className="rounded-full p-1.5 text-clay-400 hover:bg-white/10"
-                      aria-label="Remove line"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center gap-1.5 text-xs text-moss-100/60">
-                    <input
-                      type="number"
-                      step={0.1}
-                      min={0.1}
-                      value={seg.emitter_gph}
-                      onChange={(e) => updateSegment(i, { emitter_gph: Number(e.target.value) })}
-                      className="w-16 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-center text-sm text-white outline-none"
-                    />
-                    <span>GPH ×</span>
-                    <input
-                      type="number"
-                      min={1}
-                      value={seg.emitter_count}
-                      onChange={(e) => updateSegment(i, { emitter_count: Number(e.target.value) })}
-                      className="w-14 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-center text-sm text-white outline-none"
-                    />
-                    <span>
-                      emitters = {(seg.emitter_gph * seg.emitter_count).toFixed(1)} GPH
+            {!calculatorOpen ? (
+              // Simple mode: one number, or a read-only rollup of the saved
+              // per-tree breakdown. Either way, no clutter by default.
+              <>
+                {segments.length > 0 ? (
+                  <div className="mt-1 flex items-center justify-between rounded-xl bg-black/20 px-3 py-2.5">
+                    <span className="text-sm text-moss-100/60">
+                      {segments.length} tree{segments.length === 1 ? "" : "s"}/lines
+                    </span>
+                    <span className="font-display text-lg text-water-300">
+                      {dripTotalGph.toFixed(1)} GPH
                     </span>
                   </div>
+                ) : (
+                  <input
+                    value={totalGph}
+                    onChange={(e) => setTotalGph(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="e.g. 60"
+                    className="mt-1 w-full rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-white outline-none focus:border-moss-400"
+                  />
+                )}
+                <p className="mt-1 text-xs text-moss-100/50">
+                  {segments.length > 0
+                    ? "Tap the calculator to add, edit, or remove a tree."
+                    : "Total zone flow in gallons/hour, or tap the calculator to build it tree-by-tree."}
+                </p>
+              </>
+            ) : (
+              // Calculator mode: one row per tree/line, capped height so 15
+              // rows don't take over the whole modal.
+              <div className="mt-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-lg text-water-300">
+                    {dripTotalGph.toFixed(1)} GPH
+                  </span>
+                  <button
+                    onClick={() => setCalculatorOpen(false)}
+                    className="rounded-full bg-black/25 px-3 py-1 text-xs text-moss-100/70 hover:bg-black/40"
+                  >
+                    Done ✓
+                  </button>
                 </div>
-              ))}
-            </div>
 
-            <button
-              onClick={addSegment}
-              className="mt-2 w-full rounded-xl border border-dashed border-white/15 py-2 text-sm text-moss-100/60 transition hover:border-moss-400 hover:text-moss-100"
-            >
-              + Add tree / line
-            </button>
+                <div className="mt-2 max-h-64 space-y-2 overflow-y-auto pr-1">
+                  {segments.map((seg, i) => (
+                    <div key={i} className="rounded-xl bg-black/20 p-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={seg.label}
+                          onChange={(e) => updateSegment(i, { label: e.target.value })}
+                          placeholder="e.g. Peach tree #1"
+                          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-sm text-white outline-none"
+                        />
+                        <button
+                          onClick={() => removeSegment(i)}
+                          className="rounded-full p-1.5 text-clay-400 hover:bg-white/10"
+                          aria-label="Remove line"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <div className="mt-2 flex items-center gap-1.5 text-xs text-moss-100/60">
+                        <input
+                          type="number"
+                          step={0.1}
+                          min={0.1}
+                          value={seg.emitter_gph}
+                          onChange={(e) => updateSegment(i, { emitter_gph: Number(e.target.value) })}
+                          className="w-16 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-center text-sm text-white outline-none"
+                        />
+                        <span>GPH ×</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={seg.emitter_count}
+                          onChange={(e) =>
+                            updateSegment(i, { emitter_count: Number(e.target.value) })
+                          }
+                          className="w-14 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-center text-sm text-white outline-none"
+                        />
+                        <span>
+                          emitters = {(seg.emitter_gph * seg.emitter_count).toFixed(1)} GPH
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
 
-            {segments.length === 0 && (
-              <div className="mt-3">
-                <label className="block text-xs text-moss-100/60">
-                  Or just enter the total flow (GPH)
-                </label>
-                <input
-                  value={totalGph}
-                  onChange={(e) => setTotalGph(e.target.value)}
-                  inputMode="decimal"
-                  placeholder="e.g. 60"
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-white outline-none focus:border-moss-400"
-                />
+                <button
+                  onClick={addSegment}
+                  className="mt-2 w-full rounded-xl border border-dashed border-white/15 py-2 text-sm text-moss-100/60 transition hover:border-moss-400 hover:text-moss-100"
+                >
+                  + Add tree / line
+                </button>
+
+                {segments.length > 0 && (
+                  <button
+                    onClick={switchToSimple}
+                    className="mt-2 w-full text-center text-xs text-moss-100/40 hover:text-clay-400"
+                  >
+                    Switch to a single number instead
+                  </button>
+                )}
               </div>
             )}
           </div>
