@@ -2,6 +2,7 @@
 
 from app.models.tables import (
     AppSetting,
+    DripSegment,
     RunEvent,
     RunSource,
     RunStatus,
@@ -15,6 +16,7 @@ from app.models.tables import (
 
 __all__ = [
     "AppSetting",
+    "DripSegment",
     "RunEvent",
     "RunSource",
     "RunStatus",

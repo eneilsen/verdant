@@ -1,4 +1,6 @@
 import type {
+  DripSegmentInput,
+  DripSegmentsResponse,
   QueueItem,
   Schedule,
   ScheduleInput,
@@ -81,4 +83,15 @@ export const api = {
       json<{ ok: boolean }>(r),
     ),
   getQueue: () => fetch("/api/schedules/queue").then((r) => json<QueueItem[]>(r)),
+
+  getDripSegments: (zoneNumber: number) =>
+    fetch(`/api/zones/${zoneNumber}/drip-segments`).then((r) =>
+      json<DripSegmentsResponse>(r),
+    ),
+  saveDripSegments: (zoneNumber: number, segments: DripSegmentInput[]) =>
+    fetch(`/api/zones/${zoneNumber}/drip-segments`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(segments),
+    }).then((r) => json<DripSegmentsResponse>(r)),
 };

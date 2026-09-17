@@ -105,6 +105,23 @@ export interface TestResult {
   error?: string;
 }
 
+export interface DripSegmentInput {
+  label: string;
+  emitter_gph: number;
+  emitter_count: number;
+}
+
+export interface DripSegment extends DripSegmentInput {
+  id: number;
+  order_index: number;
+  subtotal_gph: number;
+}
+
+export interface DripSegmentsResponse {
+  segments: DripSegment[];
+  total_gph: number;
+}
+
 export interface ZoneUpdate {
   name?: string;
   zone_type?: ZoneType;

@@ -87,6 +87,23 @@ class Zone(SQLModel, table=True):
     notes: str = ""
 
 
+class DripSegment(SQLModel, table=True):
+    """One line item in a drip zone's flow build-up: N emitters at a given
+    rate — e.g. "Peach tree loop: 6 openings @ 0.8 GPH" or "New apple tree:
+    1 emitter @ 2 GPH". A zone's `zone_total_gph` is the sum of its segments'
+    (emitter_gph * emitter_count) whenever any segments exist, recomputed on
+    every write — this is what lets a user add one row per tree and never
+    have to redo the arithmetic by hand when the orchard grows.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    zone_id: int = Field(foreign_key="zone.id", index=True)
+    label: str = Field(default="", description="e.g. a tree name or line description")
+    emitter_gph: float = Field(description="Flow per emitter/opening, gallons/hour")
+    emitter_count: int = Field(default=1, ge=1)
+    order_index: int = Field(default=0)
+
+
 class Schedule(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str

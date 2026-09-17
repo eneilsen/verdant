@@ -55,7 +55,9 @@ export function ZoneCard({ zone, isActive, remaining, disabled, onStart, onStop,
 
       <div className="mt-4 flex items-center gap-2 text-xs text-moss-100/60">
         <span className="rounded-full bg-black/25 px-2.5 py-1">
-          ~{zone.resolved_flow_gpm} GPM
+          {zone.zone_type === "drip"
+            ? `~${(zone.resolved_flow_gpm * 60).toFixed(1)} GPH`
+            : `~${zone.resolved_flow_gpm} GPM`}
         </span>
         {zone.calibration_factor !== 1 && (
           <span className="rounded-full bg-water-500/20 px-2.5 py-1 text-water-300">

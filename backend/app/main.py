@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
     routes_control,
+    routes_drip,
     routes_schedules,
     routes_settings,
     routes_status,
@@ -83,6 +84,7 @@ app.include_router(routes_zones.router)
 app.include_router(routes_control.router)
 app.include_router(routes_settings.router)
 app.include_router(routes_schedules.router)
+app.include_router(routes_drip.router)
 
 
 @app.get("/")

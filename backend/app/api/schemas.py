@@ -115,6 +115,23 @@ class QueueItemRead(BaseModel):
     status: str
 
 
+class DripSegmentIn(BaseModel):
+    label: str = ""
+    emitter_gph: float = Field(gt=0)
+    emitter_count: int = Field(ge=1, default=1)
+
+
+class DripSegmentRead(DripSegmentIn):
+    id: int
+    order_index: int
+    subtotal_gph: float
+
+
+class DripSegmentsResponse(BaseModel):
+    segments: list[DripSegmentRead]
+    total_gph: float
+
+
 class ZoneReadout(BaseModel):
     """Zone plus its resolved flow rate, for the UI."""
 
