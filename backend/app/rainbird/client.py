@@ -110,25 +110,47 @@ class RainbirdClient:
         """
         if self._session is None:
             self._session = aiohttp.ClientSession()
-        try:
-            self._controller = await async_client.create_controller(
-                self._session, self._host, self._password, min_delay=_MIN_DELAY
-            )
-            model = await self._controller.get_model_and_version()
-        except RainbirdAuthException as err:
+
+        model = None
+        last_busy: Exception | None = None
+        for attempt in range(1, _BUSY_ATTEMPTS + 1):
+            try:
+                self._controller = await async_client.create_controller(
+                    self._session, self._host, self._password, min_delay=_MIN_DELAY
+                )
+                model = await self._controller.get_model_and_version()
+                break
+            except RainbirdDeviceBusyException as err:
+                # Unlike _call(), nothing was retrying busy here before --
+                # a real controller mid-request with another client (our own
+                # poll loop, the Rain Bird app, a discovery scan) would get
+                # misread as "not a Rain Bird device" and silently dropped.
+                last_busy = err
+                delay = _BUSY_BACKOFF_BASE * attempt
+                _LOGGER.debug(
+                    "Controller busy while connecting (attempt %d/%d), retrying in %.2fs",
+                    attempt, _BUSY_ATTEMPTS, delay,
+                )
+                await asyncio.sleep(delay)
+            except RainbirdAuthException as err:
+                await self.close()
+                raise ControllerAuthError("Bad device password") from err
+            except (RainbirdApiException, aiohttp.ClientError, OSError) as err:
+                await self.close()
+                raise ControllerUnavailableError(str(err)) from err
+            except Exception as err:
+                # pyrainbird can raise raw, untyped errors (e.g. AES padding
+                # ValueErrors) when whatever's at this host/port isn't
+                # actually a Rain Bird device and returns a body it can't
+                # decrypt/parse. connect() must never let anything escape
+                # uncaught -- callers like discovery probe arbitrary hosts.
+                await self.close()
+                raise ControllerUnavailableError(f"Unexpected error: {err}") from err
+        if model is None:
             await self.close()
-            raise ControllerAuthError("Bad device password") from err
-        except (RainbirdApiException, aiohttp.ClientError, OSError) as err:
-            await self.close()
-            raise ControllerUnavailableError(str(err)) from err
-        except Exception as err:
-            # pyrainbird can raise raw, untyped errors (e.g. AES padding
-            # ValueErrors) when whatever's at this host/port isn't actually
-            # a Rain Bird device and returns a body it can't decrypt/parse.
-            # connect() must never let anything escape uncaught -- callers
-            # like discovery probe arbitrary LAN hosts and rely on that.
-            await self.close()
-            raise ControllerUnavailableError(f"Unexpected error: {err}") from err
+            raise ControllerUnavailableError(
+                f"Controller busy after {_BUSY_ATTEMPTS} attempts"
+            ) from last_busy
 
         mi = model.model_info
         self._info = ControllerInfo(

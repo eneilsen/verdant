@@ -29,7 +29,7 @@ from app.rainbird.client import ControllerAuthError, ControllerError, RainbirdCl
 _LOGGER = logging.getLogger(__name__)
 
 _PORT_PROBE_TIMEOUT = 0.4
-_HANDSHAKE_TIMEOUT = 8.0
+_HANDSHAKE_TIMEOUT = 20.0  # connect() now retries on "busy" (up to ~11s of backoff)
 _PORT_CONCURRENCY = 128
 _HANDSHAKE_CONCURRENCY = 8
 
