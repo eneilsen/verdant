@@ -1,0 +1,222 @@
+"""LAN discovery for the Rain Bird controller.
+
+The controller's IP can drift (DHCP, no router reservation) without warning,
+so this scans the server's own /24 for a device that actually speaks the
+Rain Bird local API, instead of making the user hunt for a new IP by hand.
+
+Two phases, kept fast:
+  1. A quick concurrent TCP port probe (80/443) across the subnet — this is
+     what actually costs time on a /24, so it's short-timeout and highly
+     concurrent.
+  2. A real Rain Bird handshake attempt against only the hosts that answered
+     on 80/443. Run concurrently *across hosts* — the "one connection at a
+     time" rule is per-device (enforced by RainbirdClient's own lock), so
+     probing several different candidate hosts in parallel is fine.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import re
+import socket
+import subprocess
+from dataclasses import dataclass
+
+from app.rainbird.client import ControllerAuthError, ControllerError, RainbirdClient
+
+_LOGGER = logging.getLogger(__name__)
+
+_PORT_PROBE_TIMEOUT = 0.4
+_HANDSHAKE_TIMEOUT = 8.0
+_PORT_CONCURRENCY = 128
+_HANDSHAKE_CONCURRENCY = 8
+
+# Interface name prefixes to exclude when guessing the LAN subnet: VPNs
+# (Tailscale, generic tunnels), containers, loopback. A VPN can hijack the
+# OS's notion of the "default route" (e.g. an exit node), which is exactly
+# why we enumerate real interfaces instead of asking "what's my route to the
+# internet".
+_VIRTUAL_IFACE_PREFIXES = (
+    "lo", "utun", "tailscale", "ts", "docker", "veth", "br-", "bridge",
+    "tun", "tap", "zt", "ppp", "awdl", "llw", "anpi", "wg",
+)
+# Preferred physical-LAN interface name prefixes, in priority order, for
+# picking among multiple real candidates (macOS: en*; Linux/Pi: eth*/wlan*).
+_PREFERRED_IFACE_PREFIXES = ("en", "eth", "wlan", "wl", "eno", "enp")
+
+
+@dataclass(frozen=True)
+class DiscoveredController:
+    host: str
+    password_ok: bool
+    model_name: str | None = None
+    max_zones: int | None = None
+    error: str | None = None
+
+
+def _hex_netmask_to_prefixlen(hexmask: str) -> int:
+    return bin(int(hexmask, 16)).count("1")
+
+
+def _iface_addresses() -> list[tuple[str, str]]:
+    """Best-effort [(iface_name, "ip/prefixlen"), ...] for this host.
+
+    Tries `ip` (Linux / Raspberry Pi OS) first, then `ifconfig` (macOS/BSD).
+    Never raises — returns [] if neither command is usable, so the caller can
+    fall back to something simpler.
+    """
+    try:
+        out = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show"],
+            capture_output=True, text=True, timeout=2,
+        )
+        if out.returncode == 0 and out.stdout.strip():
+            results = []
+            for line in out.stdout.splitlines():
+                # e.g. "2: eth0    inet 192.168.1.32/24 brd ... scope global"
+                m = re.match(r"\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+/\d+)", line)
+                if m:
+                    results.append((m.group(1), m.group(2)))
+            if results:
+                return results
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    try:
+        out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=2)
+        if out.returncode == 0:
+            results = []
+            iface: str | None = None
+            for line in out.stdout.splitlines():
+                if line and not line[0].isspace():
+                    iface = line.split(":")[0].strip()
+                elif iface and "inet " in line:
+                    m = re.search(
+                        r"inet (\d+\.\d+\.\d+\.\d+)(?:\s+netmask (0x[0-9a-fA-F]+))?", line
+                    )
+                    if m:
+                        ip, hexmask = m.group(1), m.group(2)
+                        prefixlen = _hex_netmask_to_prefixlen(hexmask) if hexmask else 24
+                        results.append((iface, f"{ip}/{prefixlen}"))
+            if results:
+                return results
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    return []
+
+
+def _guess_via_socket() -> str:
+    """Fallback when interface enumeration fails entirely: ask the OS which
+    address it would use to reach the internet, and assume a /24 around it.
+    Can be fooled by a VPN set as the default route — last resort only.
+    """
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+    finally:
+        s.close()
+    return str(ipaddress.ip_network(f"{ip}/24", strict=False))
+
+
+def guess_local_subnet() -> str:
+    """Best-effort subnet for this machine's real LAN interface.
+
+    Enumerates actual network interfaces and excludes VPN/tunnel/container
+    ones (a VPN like Tailscale can otherwise hijack the OS's "default route"
+    and get mistaken for the LAN — see _VIRTUAL_IFACE_PREFIXES).
+    """
+    candidates = [
+        (name, cidr)
+        for name, cidr in _iface_addresses()
+        if not name.lower().startswith(_VIRTUAL_IFACE_PREFIXES)
+    ]
+    if not candidates:
+        return _guess_via_socket()
+
+    def rank(item: tuple[str, str]) -> int:
+        name = item[0].lower()
+        for i, prefix in enumerate(_PREFERRED_IFACE_PREFIXES):
+            if name.startswith(prefix):
+                return i
+        return len(_PREFERRED_IFACE_PREFIXES)
+
+    candidates.sort(key=rank)
+    _, cidr = candidates[0]
+    return str(ipaddress.ip_network(cidr, strict=False))
+
+
+async def _port_open(host: str, port: int) -> bool:
+    try:
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), _PORT_PROBE_TIMEOUT
+        )
+        writer.close()
+        return True
+    except Exception:
+        return False
+
+
+async def _scan_ports(subnet: str) -> list[str]:
+    network = ipaddress.ip_network(subnet, strict=False)
+    hosts = [str(h) for h in network.hosts()]
+    sem = asyncio.Semaphore(_PORT_CONCURRENCY)
+
+    async def check(h: str) -> str | None:
+        async with sem:
+            if await _port_open(h, 443) or await _port_open(h, 80):
+                return h
+        return None
+
+    results = await asyncio.gather(*(check(h) for h in hosts))
+    return [h for h in results if h]
+
+
+async def _try_handshake(host: str, password: str) -> DiscoveredController | None:
+    """Attempt the real Rain Bird protocol against one host.
+
+    A clean auth rejection (wrong password, right device) still counts as
+    "found a Rain Bird controller here" — it's the single most useful signal
+    for pinpointing the IP even when the saved password is stale too.
+    """
+    client = RainbirdClient(host, password)
+    try:
+        info = await asyncio.wait_for(client.connect(), _HANDSHAKE_TIMEOUT)
+        return DiscoveredController(
+            host=host,
+            password_ok=True,
+            model_name=info.model_name,
+            max_zones=info.max_zones,
+        )
+    except ControllerAuthError:
+        return DiscoveredController(
+            host=host,
+            password_ok=False,
+            error="Rain Bird device found, but this password was rejected",
+        )
+    except (ControllerError, asyncio.TimeoutError):
+        return None  # not a Rain Bird device, or unreachable -- exclude
+    finally:
+        await client.close()
+
+
+async def discover(
+    password: str, subnet: str | None = None
+) -> tuple[str, list[DiscoveredController]]:
+    """Scan for Rain Bird controllers. Returns (subnet_scanned, candidates)."""
+    subnet = subnet or guess_local_subnet()
+    web_hosts = await _scan_ports(subnet)
+    _LOGGER.info("Discovery: %d host(s) with 80/443 open on %s", len(web_hosts), subnet)
+
+    sem = asyncio.Semaphore(_HANDSHAKE_CONCURRENCY)
+
+    async def attempt(h: str) -> DiscoveredController | None:
+        async with sem:
+            return await _try_handshake(h, password)
+
+    results = await asyncio.gather(*(attempt(h) for h in web_hosts))
+    candidates = [r for r in results if r is not None]
+    return subnet, candidates

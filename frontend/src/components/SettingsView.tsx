@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Settings, SettingsUpdate, TestResult } from "../types";
+import type { DiscoverResult, Settings, SettingsUpdate, TestResult } from "../types";
 import { Toggle } from "./Toggle";
 
 interface Props {
@@ -29,6 +29,10 @@ export function SettingsView({ onSaved, onClose }: Props) {
   const [result, setResult] = useState<TestResult | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [discovering, setDiscovering] = useState(false);
+  const [discoverResult, setDiscoverResult] = useState<DiscoverResult | null>(null);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+
   useEffect(() => {
     api.getSettings().then((s) => {
       setSettings(s);
@@ -49,6 +53,24 @@ export function SettingsView({ onSaved, onClose }: Props) {
     } finally {
       setTesting(false);
     }
+  }
+
+  async function runDiscover() {
+    setDiscovering(true);
+    setDiscoverResult(null);
+    setDiscoverError(null);
+    try {
+      setDiscoverResult(await api.discoverController(password || undefined));
+    } catch (e) {
+      setDiscoverError((e as Error).message);
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
+  function useDiscovered(candidateHost: string) {
+    setHost(candidateHost);
+    setDiscoverResult(null);
   }
 
   async function save() {
@@ -113,7 +135,7 @@ export function SettingsView({ onSaved, onClose }: Props) {
           The controller password set in the Rain Bird app — not your account login.
         </p>
 
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap gap-2">
           <button
             onClick={test}
             disabled={testing || demo}
@@ -121,26 +143,73 @@ export function SettingsView({ onSaved, onClose }: Props) {
           >
             {testing ? "Testing…" : "Test connection"}
           </button>
-
-          {result && (
-            <div
-              className={`mt-3 rounded-xl border px-4 py-3 text-sm ${
-                result.ok
-                  ? "border-moss-400/40 bg-moss-500/15 text-moss-100"
-                  : "border-clay-400/40 bg-clay-400/10 text-clay-400"
-              }`}
-            >
-              {result.ok ? (
-                <>
-                  ✅ Connected to <b>{result.model}</b> — {result.max_zones} zones,{" "}
-                  {result.programs} built-in programs.
-                </>
-              ) : (
-                <>❌ {result.error}</>
-              )}
-            </div>
-          )}
+          <button
+            onClick={runDiscover}
+            disabled={discovering || demo}
+            className="rounded-xl border border-white/10 bg-black/25 px-4 py-2 text-sm font-medium text-moss-100/80 transition hover:bg-black/40 disabled:opacity-50"
+          >
+            {discovering ? "Scanning network…" : "🔍 Discover on network"}
+          </button>
         </div>
+
+        {result && (
+          <div
+            className={`mt-3 rounded-xl border px-4 py-3 text-sm ${
+              result.ok
+                ? "border-moss-400/40 bg-moss-500/15 text-moss-100"
+                : "border-clay-400/40 bg-clay-400/10 text-clay-400"
+            }`}
+          >
+            {result.ok ? (
+              <>
+                ✅ Connected to <b>{result.model}</b> — {result.max_zones} zones,{" "}
+                {result.programs} built-in programs.
+              </>
+            ) : (
+              <>❌ {result.error}</>
+            )}
+          </div>
+        )}
+
+        {discoverError && (
+          <p className="mt-3 rounded-xl border border-clay-400/40 bg-clay-400/10 px-4 py-3 text-sm text-clay-400">
+            ❌ {discoverError}
+          </p>
+        )}
+
+        {discoverResult && (
+          <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm">
+            <p className="text-xs text-moss-100/50">
+              Scanned {discoverResult.subnet}
+              {discoverResult.candidates.length === 0 && " — no Rain Bird controller found."}
+            </p>
+            {discoverResult.candidates.length > 0 && (
+              <div className="mt-2 space-y-2">
+                {discoverResult.candidates.map((c) => (
+                  <div
+                    key={c.host}
+                    className="flex items-center justify-between gap-3 rounded-lg bg-black/25 px-3 py-2"
+                  >
+                    <div>
+                      <p className="font-medium text-white">{c.host}</p>
+                      <p className="text-xs text-moss-100/60">
+                        {c.password_ok
+                          ? `✅ ${c.model_name} — ${c.max_zones} zones`
+                          : `⚠️ ${c.error}`}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => useDiscovered(c.host)}
+                      className="rounded-full bg-moss-500/20 px-3 py-1.5 text-xs font-medium text-moss-300 hover:bg-moss-500/30"
+                    >
+                      Use this IP
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="mt-4">
           <Toggle

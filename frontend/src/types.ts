@@ -96,6 +96,19 @@ export interface SettingsUpdate {
   usage_tracking_enabled?: boolean;
 }
 
+export interface DiscoveredController {
+  host: string;
+  password_ok: boolean;
+  model_name: string | null;
+  max_zones: number | null;
+  error: string | null;
+}
+
+export interface DiscoverResult {
+  subnet: string;
+  candidates: DiscoveredController[];
+}
+
 export interface TestResult {
   ok: boolean;
   model?: string;

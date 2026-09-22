@@ -49,6 +49,28 @@ class TestConnectionRequest(BaseModel):
     password: str | None = None
 
 
+class DiscoverRequest(BaseModel):
+    """If password is omitted, the currently saved one is used to fingerprint
+    candidates. If subnet is omitted, it's guessed from the server's own
+    LAN-facing interface (assumes a /24)."""
+
+    password: str | None = None
+    subnet: str | None = Field(default=None, description="e.g. 192.168.1.0/24")
+
+
+class DiscoveredControllerRead(BaseModel):
+    host: str
+    password_ok: bool
+    model_name: str | None = None
+    max_zones: int | None = None
+    error: str | None = None
+
+
+class DiscoverResponse(BaseModel):
+    subnet: str
+    candidates: list[DiscoveredControllerRead]
+
+
 class ScheduleZoneIn(BaseModel):
     zone_number: int = Field(ge=1)
     duration_minutes: int = Field(ge=1, le=360)

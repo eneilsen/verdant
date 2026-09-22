@@ -1,4 +1,5 @@
 import type {
+  DiscoverResult,
   DripSegmentInput,
   DripSegmentsResponse,
   QueueItem,
@@ -60,6 +61,12 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ host, password }),
     }).then((r) => json<TestResult>(r)),
+  discoverController: (password?: string, subnet?: string) =>
+    fetch("/api/settings/discover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password, subnet }),
+    }).then((r) => json<DiscoverResult>(r)),
 
   getSchedules: () => fetch("/api/schedules").then((r) => json<Schedule[]>(r)),
   createSchedule: (input: ScheduleInput) =>

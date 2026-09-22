@@ -121,6 +121,14 @@ class RainbirdClient:
         except (RainbirdApiException, aiohttp.ClientError, OSError) as err:
             await self.close()
             raise ControllerUnavailableError(str(err)) from err
+        except Exception as err:
+            # pyrainbird can raise raw, untyped errors (e.g. AES padding
+            # ValueErrors) when whatever's at this host/port isn't actually
+            # a Rain Bird device and returns a body it can't decrypt/parse.
+            # connect() must never let anything escape uncaught -- callers
+            # like discovery probe arbitrary LAN hosts and rely on that.
+            await self.close()
+            raise ControllerUnavailableError(f"Unexpected error: {err}") from err
 
         mi = model.model_info
         self._info = ControllerInfo(
@@ -180,6 +188,8 @@ class RainbirdClient:
                     raise ControllerNackError(str(err)) from err
                 except (RainbirdApiException, aiohttp.ClientError, OSError) as err:
                     raise ControllerUnavailableError(str(err)) from err
+                except Exception as err:  # see connect() for why this exists
+                    raise ControllerUnavailableError(f"Unexpected error: {err}") from err
             raise ControllerUnavailableError(
                 f"Controller busy after {_BUSY_ATTEMPTS} attempts"
             ) from last_err
