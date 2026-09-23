@@ -80,6 +80,49 @@ export interface QueueItem {
   status: "running" | "queued";
 }
 
+export interface ZoneUsage {
+  zone_number: number;
+  zone_name: string;
+  gallons: number;
+  minutes: number;
+  run_count: number;
+}
+
+export interface DayUsage {
+  day: string; // "YYYY-MM-DD"
+  gallons: number;
+}
+
+export interface UsageSummary {
+  start: string;
+  end: string;
+  total_gallons: number;
+  by_zone: ZoneUsage[];
+  by_day: DayUsage[];
+}
+
+export interface UtilityBillInput {
+  period_start: string; // "YYYY-MM-DD"
+  period_end: string; // "YYYY-MM-DD"
+  gallons: number;
+  cost: number | null;
+  notes: string;
+}
+
+export interface UtilityBill extends UtilityBillInput {
+  id: number;
+  estimated_gallons: number | null;
+}
+
+export interface CalibrationResult {
+  bill_id: number;
+  metered_gallons: number;
+  estimated_gallons: number;
+  factor: number;
+  sample_runs: number;
+  zones_updated: number;
+}
+
 export interface Settings {
   controller_host: string | null;
   controller_password_set: boolean;

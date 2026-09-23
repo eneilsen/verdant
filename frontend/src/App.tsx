@@ -7,21 +7,7 @@ import { ZoneCard } from "./components/ZoneCard";
 import { ZoneConfigModal } from "./components/ZoneConfigModal";
 import { SettingsView } from "./components/SettingsView";
 import { SchedulesView } from "./components/SchedulesView";
-
-function ComingSoon({ title, icon, blurb }: { title: string; icon: string; blurb: string }) {
-  return (
-    <section className="glass rounded-xl2 p-6 opacity-90">
-      <div className="flex items-center gap-3">
-        <span className="text-2xl">{icon}</span>
-        <h2 className="font-display text-xl text-white">{title}</h2>
-        <span className="ml-auto rounded-full bg-water-500/20 px-3 py-1 text-xs text-water-300">
-          coming soon
-        </span>
-      </div>
-      <p className="mt-2 text-sm text-moss-100/60">{blurb}</p>
-    </section>
-  );
-}
+import { UsageView } from "./components/UsageView";
 
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -31,7 +17,7 @@ export function App() {
   const [configZone, setConfigZone] = useState<Zone | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [view, setView] = useState<"home" | "settings" | "schedules">("home");
+  const [view, setView] = useState<"home" | "settings" | "schedules" | "usage">("home");
   const activeRef = useRef<number | null>(null);
 
   const flash = (msg: string) => {
@@ -144,6 +130,14 @@ export function App() {
             📅 Schedules
           </button>
           <button
+            onClick={() => setView(view === "usage" ? "home" : "usage")}
+            className={`rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
+              view === "usage" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
+            }`}
+          >
+            📊 Usage
+          </button>
+          <button
             onClick={() => setView(view === "settings" ? "home" : "settings")}
             className={`rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
               view === "settings" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
@@ -165,6 +159,8 @@ export function App() {
           />
         ) : view === "schedules" ? (
           <SchedulesView zones={zones} onFlash={flash} />
+        ) : view === "usage" ? (
+          <UsageView onFlash={flash} onGoToSettings={() => setView("settings")} />
         ) : (
         <>
         <StatusHero
@@ -229,11 +225,22 @@ export function App() {
               queue — days-of-week, intervals, odd/even, and rain-skip.
             </p>
           </button>
-          <ComingSoon
-            title="Water usage"
-            icon="📊"
-            blurb="Gallons per zone and month, estimated from runtime and calibrated against your real utility bill. Optional, and off unless you want it."
-          />
+          <button
+            onClick={() => setView("usage")}
+            className="glass rounded-xl2 p-6 text-left transition hover:-translate-y-0.5"
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">📊</span>
+              <h2 className="font-display text-xl text-white">Water usage</h2>
+              <span className="ml-auto rounded-full bg-water-500/20 px-3 py-1 text-xs text-water-300">
+                view →
+              </span>
+            </div>
+            <p className="mt-2 text-sm text-moss-100/60">
+              Gallons per zone and day, estimated from runtime and
+              calibrated against your real utility bill.
+            </p>
+          </button>
         </div>
 
         <footer className="mt-10 text-center text-xs text-moss-100/40">

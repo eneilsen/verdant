@@ -128,6 +128,54 @@ class ScheduleRead(BaseModel):
     next_run: str | None
 
 
+class ZoneUsageRead(BaseModel):
+    zone_number: int
+    zone_name: str
+    gallons: float
+    minutes: float
+    run_count: int
+
+
+class DayUsageRead(BaseModel):
+    day: str
+    gallons: float
+
+
+class UsageSummaryRead(BaseModel):
+    start: str
+    end: str
+    total_gallons: float
+    by_zone: list[ZoneUsageRead]
+    by_day: list[DayUsageRead]
+
+
+class UtilityBillCreate(BaseModel):
+    period_start: str = Field(description="YYYY-MM-DD, inclusive")
+    period_end: str = Field(description="YYYY-MM-DD, inclusive")
+    gallons: float = Field(gt=0)
+    cost: float | None = None
+    notes: str = ""
+
+
+class UtilityBillRead(BaseModel):
+    id: int
+    period_start: str
+    period_end: str
+    gallons: float
+    cost: float | None
+    notes: str
+    estimated_gallons: float | None = None
+
+
+class CalibrationResultRead(BaseModel):
+    bill_id: int
+    metered_gallons: float
+    estimated_gallons: float
+    factor: float
+    sample_runs: int
+    zones_updated: int
+
+
 class QueueItemRead(BaseModel):
     schedule_id: int
     schedule_name: str

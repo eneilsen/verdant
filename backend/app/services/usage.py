@@ -36,10 +36,29 @@ def resolve_flow_gpm(zone: Zone) -> float:
     return default_flow_gpm(zone.zone_type, zone.head_count)
 
 
+def estimate_run_gallons_raw(zone: Zone, minutes: float) -> float:
+    """Uncalibrated model estimate -- this is what gets STORED per RunEvent.
+
+    Calibration is applied at read/aggregation time (see `effective_gallons`)
+    rather than baked in here, so recalibrating against a new utility bill
+    retroactively improves historical numbers too: the same systematic model
+    error would have been present in the past, under the same physical setup.
+    """
+    return estimate_gallons(resolve_flow_gpm(zone), minutes)
+
+
+def effective_gallons(raw_gallons: float, zone: Zone) -> float:
+    """Reinterpret a previously-stored raw estimate under the zone's
+    *current* calibration factor."""
+    return raw_gallons * (zone.calibration_factor or 1.0)
+
+
 def estimate_run_gallons(zone: Zone, minutes: float) -> float:
-    """Calibrated gallons estimate for a run of `minutes` on `zone`."""
-    raw = estimate_gallons(resolve_flow_gpm(zone), minutes)
-    return raw * (zone.calibration_factor or 1.0)
+    """Calibrated estimate for a run -- for forward-looking previews (e.g. a
+    schedule's projected usage). Historical runs should store the raw
+    estimate and calibrate at read time instead; see `estimate_run_gallons_raw`.
+    """
+    return effective_gallons(estimate_run_gallons_raw(zone, minutes), zone)
 
 
 @dataclass(frozen=True)

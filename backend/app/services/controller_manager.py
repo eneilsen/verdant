@@ -31,7 +31,7 @@ from app.rainbird.client import (
     RainbirdClient,
 )
 from app.services.settings_service import get_effective
-from app.services.usage import estimate_run_gallons
+from app.services.usage import estimate_run_gallons_raw
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -238,7 +238,10 @@ class ControllerManager:
                 run.status = RunStatus.COMPLETED if ran_full else status
                 zone = session.get(Zone, run.zone_id)
                 if zone is not None:
-                    run.gallons_estimate = estimate_run_gallons(zone, actual_s / 60.0)
+                    # Store the RAW estimate -- calibration is applied at
+                    # aggregation time (see services/analytics.py), so a
+                    # future recalibration reinterprets this run too.
+                    run.gallons_estimate = estimate_run_gallons_raw(zone, actual_s / 60.0)
                 session.add(run)
             session.commit()
 

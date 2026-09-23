@@ -22,6 +22,7 @@ from app.api import (
     routes_schedules,
     routes_settings,
     routes_status,
+    routes_usage,
     routes_zones,
 )
 from app.core.config import get_settings
@@ -85,6 +86,7 @@ app.include_router(routes_control.router)
 app.include_router(routes_settings.router)
 app.include_router(routes_schedules.router)
 app.include_router(routes_drip.router)
+app.include_router(routes_usage.router)
 
 
 @app.get("/")

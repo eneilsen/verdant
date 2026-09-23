@@ -1,4 +1,5 @@
 import type {
+  CalibrationResult,
   DiscoverResult,
   DripSegmentInput,
   DripSegmentsResponse,
@@ -9,6 +10,9 @@ import type {
   SettingsUpdate,
   Status,
   TestResult,
+  UsageSummary,
+  UtilityBill,
+  UtilityBillInput,
   Zone,
   ZoneUpdate,
 } from "./types";
@@ -101,4 +105,22 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(segments),
     }).then((r) => json<DripSegmentsResponse>(r)),
+
+  getUsageSummary: (days: number) =>
+    fetch(`/api/usage/summary?days=${days}`).then((r) => json<UsageSummary>(r)),
+  getBills: () => fetch("/api/usage/bills").then((r) => json<UtilityBill[]>(r)),
+  createBill: (input: UtilityBillInput) =>
+    fetch("/api/usage/bills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }).then((r) => json<UtilityBill>(r)),
+  deleteBill: (id: number) =>
+    fetch(`/api/usage/bills/${id}`, { method: "DELETE" }).then((r) =>
+      json<{ ok: boolean }>(r),
+    ),
+  calibrateBill: (id: number) =>
+    fetch(`/api/usage/bills/${id}/calibrate`, { method: "POST" }).then((r) =>
+      json<CalibrationResult>(r),
+    ),
 };
