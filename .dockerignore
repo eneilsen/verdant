@@ -1,0 +1,15 @@
+# Keep the build context small and never leak dev/secret state into an image.
+.git/
+**/__pycache__/
+**/*.pyc
+backend/.venv/
+backend/static/
+backend/*.db
+backend/env.example
+.env
+.env.*
+!.env.example
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.md

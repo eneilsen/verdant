@@ -1,0 +1,23 @@
+services:
+  verdant:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Change the left side if 8080 is already taken, e.g. "80:8000" for a
+      # bare http://<pi-ip>/ URL (works without root -- the docker daemon
+      # itself owns the privileged bind).
+      - "8080:8000"
+    # Network access to the LAN the controller lives on. On most home setups
+    # the container's default bridge network already reaches it (it's the
+    # same physical LAN as the host); if discovery/connection can't see the
+    # controller, uncomment the line below to use the host's network stack
+    # directly instead (Linux only -- not supported on Docker Desktop for
+    # Mac/Windows, which don't need it since dev doesn't run in Docker there).
+    # network_mode: host
+    env_file:
+      - .env # copy env.example -> .env and fill in controller/app secrets
+    volumes:
+      - verdant-data:/app/data # the SQLite DB persists here across restarts/updates
+
+volumes:
+  verdant-data:

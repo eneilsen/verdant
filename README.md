@@ -1,8 +1,9 @@
 # Verdant 🌱
 
 Self-hosted control for Rain Bird irrigation controllers — with **unlimited schedules**,
-manual zone control, and water-usage analytics. Runs on a Raspberry Pi on your home network
-and talks to the controller over its local LNK WiFi API.
+manual zone control, and water-usage analytics. Runs on a Raspberry Pi (or any small
+always-on machine) on your home network and talks to the controller over its local LNK
+WiFi API. No cloud dependency, no account required to use your own instance.
 
 Working name: **Verdant** (rename freely).
 
@@ -11,61 +12,80 @@ Working name: **Verdant** (rename freely).
 ## Why this exists
 
 Rain Bird controllers (ESP-TM2 and friends) only store **3 built-in programs** in firmware.
-Verdant sidesteps that by disabling the controller's programs entirely and driving it with
-**manual run commands** from a scheduler that runs 24/7 on the Pi. Schedules live in Verdant's
-database, not on the controller, so you can have as many as you want.
+Verdant sidesteps that by driving the controller with **manual run commands** from a
+scheduler that runs 24/7. Schedules live in Verdant's own database, not on the controller,
+so you can have as many as you want.
 
 ## Architecture
 
 ```
-┌─────────────────────────────── Raspberry Pi (home LAN) ───────────────────────────────┐
-│                                                                                        │
-│   React UI  ──HTTP──▶  FastAPI backend  ──▶  Scheduler (run-queue)  ──▶  Rainbird       │
-│  (eye candy)          (auth, REST API)       (APScheduler)              client          │
-│                              │                                            │             │
-│                              ▼                                            ▼             │
-│                          SQLite DB                              LNK WiFi local API      │
-│                    (zones, schedules,                            (pyrainbird, AES)      │
-│                     run history, usage)                                   │             │
-└───────────────────────────────────────────────────────────────────────┼──────────────┘
-                                                                          ▼
-                                                              ESP-TM2 controller (LAN)
+┌────────────────────────────── Raspberry Pi (home LAN) ───────────────────────────────┐
+│                                                                                       │
+│   React UI  ──same-origin──▶  FastAPI backend  ──▶  Scheduler (run-queue, asyncio)    │
+│  (eye candy)     /api/*         (REST API)              │                            │
+│                                      │                    ▼                          │
+│                                      ▼               Rainbird client                  │
+│                                  SQLite DB           (pyrainbird, AES)                │
+│                            (zones, schedules,               │                        │
+│                             run history, usage)              ▼                        │
+└───────────────────────────────────────────────────────┼─────────────────────────────┘
+                                                          ▼
+                                              ESP-TM2 controller (LAN)
 ```
 
-- **Backend:** Python 3.11+, FastAPI, SQLModel/SQLAlchemy + SQLite, APScheduler.
-- **Controller comms:** `pyrainbird` (the library Home Assistant's Rain Bird integration uses).
-- **Frontend:** React + Vite + Tailwind. Polished, animated, mobile-friendly.
-- **Auth:** Google & Apple OAuth (OpenID Connect).
+- **Backend:** Python 3.13+ (required by `pyrainbird`), FastAPI, SQLModel + SQLite, plain
+  `asyncio` tasks for polling/scheduling (no external job-queue dependency).
+- **Controller comms:** `pyrainbird` (the library Home Assistant's Rain Bird integration
+  uses) — plus a LAN discovery scanner for when the controller's IP drifts (DHCP).
+- **Frontend:** React + Vite + Tailwind v4. In production the backend serves the built
+  assets directly (same-origin, no separate frontend server, no CORS to configure).
+- **Auth:** none yet. Since each instance is self-hosted per household (not shared
+  multi-tenant), the plan is a single simple admin password rather than full OAuth —
+  see Roadmap.
 - **Access away from home:** Tailscale / VPN (no ports exposed to the internet).
 
 ### The one-zone-at-a-time constraint
-The controller physically runs **one zone at a time**. The scheduler therefore owns a
-**run-queue**: overlapping schedules queue up and run sequentially. This is central to the
-design, not an afterthought.
+The controller physically runs **one zone at a time** — sending a second start command
+while one is running has undefined behavior across firmware, so Verdant never does it.
+The scheduler owns an app-level **run-queue** instead: overlapping schedules queue up and
+run sequentially, always explicitly stopping the current run before starting the next.
+
+### The local-API zone-name gap
+The controller's local LNK API reports **zone count**, not custom names or types — those
+only exist in Rain Bird's cloud app, which Verdant deliberately doesn't talk to (keeping
+everything local-only). Zones sync in as "Zone 1".."Zone N"; naming and typing them is a
+manual (one-time) step.
 
 ---
 
 ## Roadmap
 
-### Phase 1 — Foundation & manual control  ◀ current
-- [ ] Connect to ESP-TM2, discover zones, read live irrigation state
-- [ ] Manual zone start (N minutes) / stop-all, with live countdown
-- [ ] Zone config: name, type, head count (industry-standard defaults), flow rate
-- [ ] Persist run history (every actual run) — needed for analytics + calibration
-- [ ] Google / Apple sign-in
+### Phase 1 — Foundation & manual control ✅
+- [x] Connect to ESP-TM2, discover zones, read live irrigation state
+- [x] Manual zone start (N minutes) / stop-all, with live countdown
+- [x] Zone config: name, type, head count / drip line builder, flow rate
+- [x] Persist run history (every actual run) — powers analytics + calibration
+- [x] Settings page: connect, test, LAN discovery (survives DHCP drift)
+- [ ] Simple local admin password (single-instance auth; see note above)
 
-### Phase 2 — Scheduler
-- [ ] Unlimited schedules (per-zone run times)
-- [ ] Run-queue engine honoring one-zone-at-a-time
-- [ ] Recurrence: days-of-week, intervals, odd/even
-- [ ] Rain sensor / rain delay awareness; seasonal adjust
-- [ ] Disable controller's built-in programs on setup
+### Phase 2 — Scheduler ✅
+- [x] Unlimited schedules (per-zone run times, run order)
+- [x] Run-queue engine honoring one-zone-at-a-time
+- [x] Recurrence: days-of-week, intervals, odd/even
+- [x] Rain sensor / rain delay awareness (skip + log); seasonal adjust
 
-### Phase 3 — Analytics & water usage
-- [ ] Runtime → gallons estimation per zone/day/month
-- [ ] Dashboards with charts
-- [ ] **Utility-bill calibration** — solve per-zone correction factor from a bill period
-- [ ] Optional/toggleable (usage tracking is opt-in)
+### Phase 3 — Analytics & water usage ✅
+- [x] Runtime → gallons estimation per zone/day, with a per-tree/line drip builder
+- [x] Dashboard: totals, daily trend, per-zone breakdown
+- [x] **Utility-bill calibration** — one global correction factor (single meter, so a
+      per-zone factor isn't statistically meaningful); reinterprets history retroactively
+- [x] Optional/toggleable (usage tracking is opt-in)
+
+### Phase 4 — Distribution (in progress)
+- [x] Production build served by the backend directly (no dev-server dependency)
+- [x] Dockerfile + docker-compose for `docker compose up` deploys
+- [ ] First-run onboarding wizard (connect → name zones → preferences)
+- [ ] Simple local auth (see Phase 1 note)
 
 ---
 
@@ -74,28 +94,55 @@ design, not an afterthought.
 ```
 gallons(zone, run) = flow_rate_gpm(zone) * runtime_minutes(run)
 flow_rate_gpm(zone) = head_count * per_head_gpm      # spray / rotor
-                    = zone_total_gph / 60            # drip (garden/orchard)
+                    = zone_total_gph / 60            # drip -- built from a per-tree/
+                                                      # line builder, or one manual number
 ```
 
-Defaults come from zone type (see `app/core/irrigation_defaults.py`) and are always overridable.
+Defaults come from zone type (`app/core/irrigation_defaults.py`), always overridable.
 
-**Calibration:** given a bill period's metered gallons `G` and Verdant's logged runtime per zone
-in that window, we fit a correction factor `k` so `sum(estimated) * k ≈ G` (globally, or
-per-zone if multiple bills give enough signal). Estimates then track your real meter.
+**Calibration:** every run stores its *raw* (uncalibrated) estimate. Given a utility bill's
+metered gallons `G` for a period, we fit one global factor `k = G / sum(raw estimates in
+that period)` and apply it to every zone. Because calibration is applied at read time, not
+baked into stored history, recalibrating instantly reinterprets past numbers too — not just
+future runs.
 
 ---
 
-## Dev setup (filled in as we build)
+## Dev setup
+
+Requires Python **3.13+** (pyrainbird's constraint) and Node 20+.
 
 ```bash
 # backend
-cd backend && python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+cd backend && python3.13 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt   # or requirements.txt for prod-only deps
+cp env.example .env                    # fill in controller host/password, or leave
+                                        # blank and use Settings' Discover button later
 uvicorn app.main:app --reload
 
-# frontend
+# frontend (separate terminal; proxies /api to the backend above)
 cd frontend && npm install && npm run dev
 ```
 
-## Deploy (Raspberry Pi) — Phase 1 wrap-up
-Docker Compose (backend + frontend + SQLite volume), auto-start on boot. TBD.
+Set `DEMO_MODE=true` in `.env` (or `DEMO_MODE=true` env var) to run against an in-memory
+12-zone fake controller instead of real hardware.
+
+## Deploy (Raspberry Pi, or any Docker host)
+
+```bash
+git clone <this repo> && cd verdant
+cp env.example .env    # fill in SECRET_KEY, and controller host/password if known
+docker compose up -d --build
+```
+
+Then open `http://<pi-ip>:8080` (change the port mapping in `docker-compose.yml` if you'd
+rather use `80:8000` for a bare `http://<pi-ip>/` URL). If the controller's host/password
+weren't set in `.env`, use Settings → **Discover on network** once the app is running.
+
+The SQLite database persists in a named Docker volume (`verdant-data`), so `docker compose
+up -d --build` to pick up updates never loses your zones, schedules, or run history.
+
+**Note on `network_mode: host`:** the container needs to reach the controller's LAN. The
+default bridge network works on most home setups (the Pi and the controller are on the
+same physical LAN either way); if discovery or connection can't see the controller, uncomment
+`network_mode: host` in `docker-compose.yml` (Linux only).

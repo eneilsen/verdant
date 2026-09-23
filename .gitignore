@@ -25,6 +25,10 @@ frontend/dist/
 frontend/.vite/
 *.local
 
+# Frontend build copied in for production serving (see main.py) -- build
+# artifact only, never hand-edited or committed.
+backend/static/
+
 # OS / editor
 .DS_Store
 .idea/
