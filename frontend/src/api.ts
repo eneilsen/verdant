@@ -1,4 +1,5 @@
 import type {
+  BackupImportResult,
   CalibrationResult,
   DiscoverResult,
   DripSegmentInput,
@@ -123,4 +124,11 @@ export const api = {
     fetch(`/api/usage/bills/${id}/calibrate`, { method: "POST" }).then((r) =>
       json<CalibrationResult>(r),
     ),
+
+  importBackup: (data: unknown) =>
+    fetch("/api/backup/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }).then((r) => json<BackupImportResult>(r)),
 };

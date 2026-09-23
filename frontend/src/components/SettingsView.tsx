@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { DiscoverResult, Settings, SettingsUpdate, TestResult } from "../types";
 import { Toggle } from "./Toggle";
@@ -32,6 +32,10 @@ export function SettingsView({ onSaved, onClose }: Props) {
   const [discovering, setDiscovering] = useState(false);
   const [discoverResult, setDiscoverResult] = useState<DiscoverResult | null>(null);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
+
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreMsg, setRestoreMsg] = useState<string | null>(null);
 
   useEffect(() => {
     api.getSettings().then((s) => {
@@ -71,6 +75,36 @@ export function SettingsView({ onSaved, onClose }: Props) {
   function useDiscovered(candidateHost: string) {
     setHost(candidateHost);
     setDiscoverResult(null);
+  }
+
+  async function handleRestoreFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow picking the same file again later
+    if (!file) return;
+    if (
+      !window.confirm(
+        "This REPLACES all zones, schedules, drip lines, run history, and bills " +
+          "with the backup's contents. This can't be undone. Continue?",
+      )
+    ) {
+      return;
+    }
+    setRestoring(true);
+    setRestoreMsg(null);
+    try {
+      const data = JSON.parse(await file.text());
+      const result = await api.importBackup(data);
+      const summary = Object.entries(result.restored)
+        .filter(([, count]) => count > 0)
+        .map(([table, count]) => `${count} ${table.replace(/_/g, " ")}`)
+        .join(", ");
+      setRestoreMsg(`✅ Restored: ${summary || "nothing (empty backup)"}`);
+      onSaved(); // reload the rest of the app's state from the restored DB
+    } catch (e) {
+      setRestoreMsg(`❌ ${(e as Error).message}`);
+    } finally {
+      setRestoring(false);
+    }
   }
 
   async function save() {
@@ -251,6 +285,49 @@ export function SettingsView({ onSaved, onClose }: Props) {
             hint="Estimate gallons per zone and enable analytics. Optional."
           />
         </div>
+      </div>
+
+      {/* Backup & restore */}
+      <div className="glass mt-4 rounded-xl2 p-6">
+        <h3 className="font-display text-lg text-white">Backup &amp; restore</h3>
+        <p className="mt-1 text-sm text-moss-100/60">
+          Zones, schedules, drip lines, run history, and utility bills — everything except
+          your controller password. Save this somewhere safe; if you ever replace your Pi,
+          restoring gets you straight back to where you left off.
+        </p>
+
+        <div className="mt-4 flex flex-wrap gap-2">
+          <a
+            href="/api/backup/export"
+            className="rounded-xl border border-moss-400/40 bg-moss-500/15 px-4 py-2 text-sm font-medium text-moss-300 transition hover:bg-moss-500/25"
+          >
+            ⬇ Download backup
+          </a>
+          <button
+            onClick={() => restoreInputRef.current?.click()}
+            disabled={restoring}
+            className="rounded-xl border border-white/10 bg-black/25 px-4 py-2 text-sm font-medium text-moss-100/80 transition hover:bg-black/40 disabled:opacity-50"
+          >
+            {restoring ? "Restoring…" : "⬆ Restore from backup"}
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept="application/json"
+            onChange={handleRestoreFile}
+            className="hidden"
+          />
+        </div>
+
+        {restoreMsg && (
+          <p className="mt-3 rounded-xl border border-white/10 bg-black/20 px-4 py-2 text-sm text-moss-100/80">
+            {restoreMsg}
+          </p>
+        )}
+
+        <p className="mt-2 text-xs text-moss-100/40">
+          Your controller password is never included — re-enter it above after restoring.
+        </p>
       </div>
 
       <button

@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
+    routes_backup,
     routes_control,
     routes_drip,
     routes_schedules,
@@ -93,6 +94,7 @@ app.include_router(routes_settings.router)
 app.include_router(routes_schedules.router)
 app.include_router(routes_drip.router)
 app.include_router(routes_usage.router)
+app.include_router(routes_backup.router)
 
 # Serve the built frontend if present (production / Docker: the image copies
 # the Vite build to backend/static). In local dev there's no static dir --

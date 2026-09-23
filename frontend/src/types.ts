@@ -152,6 +152,11 @@ export interface DiscoverResult {
   candidates: DiscoveredController[];
 }
 
+export interface BackupImportResult {
+  ok: boolean;
+  restored: Record<string, number>;
+}
+
 export interface TestResult {
   ok: boolean;
   model?: string;
