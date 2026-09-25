@@ -35,10 +35,44 @@ from app.rainbird.client import (
 
 _LOGGER = logging.getLogger(__name__)
 
-_PORT_PROBE_TIMEOUT = 0.4
+_PORT_PROBE_TIMEOUT = 1.5  # generous enough that a momentarily-busy device
+                            # (e.g. mid-request with another client) isn't
+                            # falsely excluded -- was 0.4s, too tight for a
+                            # single-connection-at-a-time embedded device
+_PORT_PROBE_RETRIES = 2     # verified empirically that a host can be found
+                            # on one full scan and missed on the next at
+                            # identical settings -- non-deterministic
+                            # interference (most likely endpoint-security
+                            # software on a managed machine reacting to
+                            # scan-like traffic). Important, counter-
+                            # intuitive finding: pushing harder (4 retries +
+                            # 2 full passes) measured *worse* (0/3 vs 2/3
+                            # successful runs) than this more moderate
+                            # setting -- consistent with adaptive detection
+                            # escalating against sustained scanning rather
+                            # than simple packet loss, where more retries
+                            # would only help. Moderate + gentle (low
+                            # concurrency, staggered starts) measurably
+                            # outperformed aggressive here; leave it be
+                            # rather than "fixing" it into a worse state.
+_PORT_PROBE_RETRY_DELAY = 0.3
 _HANDSHAKE_TIMEOUT = 20.0  # connect() now retries on "busy" (up to ~11s of backoff)
-_PORT_CONCURRENCY = 128
-_HANDSHAKE_CONCURRENCY = 8
+# Kept deliberately conservative. Verified empirically: at concurrency=128, a
+# real, reachable host was missed on every single scan, no matter how
+# generous the per-connection timeout/retries were -- but a fully serialized
+# (concurrency=1) scan of the same subnet found it every time. The most
+# likely cause is endpoint-security software (common on managed machines)
+# throttling or silently dropping connections that match a "many hosts in a
+# short window" port-scan pattern, while leaving normal single-target
+# traffic untouched. 32 is the fastest value that still reliably found the
+# host that concurrency=128 was consistently dropping (~40s for a /24 vs
+# ~2-3s at 128, but correctness matters more than speed for an occasional,
+# manually-triggered scan).
+_PORT_CONCURRENCY = 32
+_SCAN_START_STAGGER = 0.05  # stagger each connection's start by 50ms, so
+                            # the actual initiation rate is smoothed too,
+                            # not just the in-flight count (see _scan_ports)
+_HANDSHAKE_CONCURRENCY = 4
 
 # Interface name prefixes to exclude when guessing the LAN subnet: VPNs
 # (Tailscale, generic tunnels), containers, loopback. A VPN can hijack the
@@ -157,14 +191,17 @@ def guess_local_subnet() -> str:
 
 
 async def _port_open(host: str, port: int) -> bool:
-    try:
-        _, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, port), _PORT_PROBE_TIMEOUT
-        )
-        writer.close()
-        return True
-    except Exception:
-        return False
+    for attempt in range(_PORT_PROBE_RETRIES):
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), _PORT_PROBE_TIMEOUT
+            )
+            writer.close()
+            return True
+        except Exception:
+            if attempt < _PORT_PROBE_RETRIES - 1:
+                await asyncio.sleep(_PORT_PROBE_RETRY_DELAY)
+    return False
 
 
 async def _scan_ports(subnet: str) -> list[str]:
@@ -172,13 +209,19 @@ async def _scan_ports(subnet: str) -> list[str]:
     hosts = [str(h) for h in network.hosts()]
     sem = asyncio.Semaphore(_PORT_CONCURRENCY)
 
-    async def check(h: str) -> str | None:
+    async def check(h: str, start_delay: float) -> str | None:
+        # Capping in-flight connections alone doesn't cap the *rate* new ones
+        # start at: if a batch of hosts fails near-instantly (most closed
+        # ports do), the next batch can still launch in the same tight burst
+        # -- staggering each connection's start smooths that out too.
+        await asyncio.sleep(start_delay)
         async with sem:
             if await _port_open(h, 443) or await _port_open(h, 80):
                 return h
         return None
 
-    results = await asyncio.gather(*(check(h) for h in hosts))
+    tasks = [check(h, i * _SCAN_START_STAGGER) for i, h in enumerate(hosts)]
+    results = await asyncio.gather(*tasks)
     return [h for h in results if h]
 
 
@@ -236,13 +279,33 @@ async def _try_handshake(host: str, password: str) -> DiscoveredController | Non
         await client.close()
 
 
+_SCAN_PASSES = 1  # deliberately NOT auto-multi-pass: doubling passes (plus
+                  # more per-port retries) measured *worse* results in
+                  # testing (0/3 successful runs vs 2/3 at this single-pass,
+                  # moderate setting) -- consistent with adaptive detection
+                  # escalating the more sustained scanning it sees.
+                  # Repeatedly hammering the network from inside the app is
+                  # also simply not a polite default. If a scan doesn't find
+                  # the controller, the UI should let the user try again
+                  # (a fresh manual click, spaced out) rather than the app
+                  # silently retrying harder on its own.
+
+
 async def discover(
     password: str, subnet: str | None = None
 ) -> tuple[str, list[DiscoveredController]]:
     """Scan for Rain Bird controllers. Returns (subnet_scanned, candidates)."""
     subnet = subnet or guess_local_subnet()
-    web_hosts = await _scan_ports(subnet)
-    _LOGGER.info("Discovery: %d host(s) with 80/443 open on %s", len(web_hosts), subnet)
+
+    web_hosts: set[str] = set()
+    for pass_num in range(1, _SCAN_PASSES + 1):
+        found = await _scan_ports(subnet)
+        new = set(found) - web_hosts
+        web_hosts |= new
+        _LOGGER.info(
+            "Discovery pass %d/%d: %d host(s) with 80/443 open (%d new)",
+            pass_num, _SCAN_PASSES, len(found), len(new),
+        )
 
     sem = asyncio.Semaphore(_HANDSHAKE_CONCURRENCY)
 

@@ -188,6 +188,12 @@ export function SettingsView({ onSaved, onClose }: Props) {
             {discovering ? "Scanning network…" : "Discover on network"}
           </button>
         </div>
+        {discovering && (
+          <p className="mt-2 text-xs text-moss-100/40">
+            Can take up to a minute — scanning gently rather than fast, so it doesn't
+            look like a port-scanning attack to security software.
+          </p>
+        )}
 
         {result && (
           <div
