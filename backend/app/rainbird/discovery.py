@@ -4,14 +4,26 @@ The controller's IP can drift (DHCP, no router reservation) without warning,
 so this scans the server's own /24 for a device that actually speaks the
 Rain Bird local API, instead of making the user hunt for a new IP by hand.
 
-Two phases, kept fast:
-  1. A quick concurrent TCP port probe (80/443) across the subnet — this is
-     what actually costs time on a /24, so it's short-timeout and highly
-     concurrent.
-  2. A real Rain Bird handshake attempt against only the hosts that answered
-     on 80/443. Run concurrently *across hosts* — the "one connection at a
-     time" rule is per-device (enforced by RainbirdClient's own lock), so
-     probing several different candidate hosts in parallel is fine.
+Three complementary signals feed into one candidate set:
+  1. A quick concurrent TCP port probe (80/443) across the subnet. Tuned
+     deliberately gentle (see _PORT_CONCURRENCY) -- verified empirically
+     that a genuinely reachable host got filtered by something (most
+     likely endpoint-security software reacting to many-hosts-in-a-short-
+     window traffic) at higher concurrency, and that pushing *harder*
+     (more retries, more passes) made it measurably worse, not better.
+  2. The OS's ARP/neighbor table, filtered for Rain Bird's own registered
+     MAC vendor prefix (see _RAINBIRD_OUI_PREFIXES). This is read-only --
+     zero new network connections -- so it cannot look like a scan to
+     anything monitoring for one. It also benefits from phase 1's own
+     connection attempts: ARP resolution is a basic layer-2 operation
+     needed just to route a packet at all, which very likely still
+     succeeds even when a security layer filters the TCP connection
+     itself, so this can catch a host phase 1 misses.
+  3. A real Rain Bird handshake attempt against the union of hosts phases
+     1 and 2 found. Run concurrently *across hosts* -- the "one connection
+     at a time" rule is per-device (enforced by RainbirdClient's own
+     lock), so probing several different candidate hosts in parallel is
+     fine.
 """
 
 from __future__ import annotations
@@ -86,6 +98,72 @@ _VIRTUAL_IFACE_PREFIXES = (
 # Preferred physical-LAN interface name prefixes, in priority order, for
 # picking among multiple real candidates (macOS: en*; Linux/Pi: eth*/wlan*).
 _PREFERRED_IFACE_PREFIXES = ("en", "eth", "wlan", "wl", "eno", "enp")
+
+# Rain Bird's own registered IEEE OUI (organizationally unique identifier) --
+# any device with a MAC starting this way is genuine Rain Bird hardware,
+# confirmed against a public vendor registry. There may be others; add here
+# if a different Rain Bird model/module turns up with a different prefix.
+_RAINBIRD_OUI_PREFIXES = ("4c:a1:61",)
+
+
+def _normalize_mac(mac: str) -> str:
+    """"4c:a1:61:3:cb:fc" -> "4c:a1:61:03:cb:fc" -- some tools omit the
+    leading zero on single-digit octets, so prefix comparisons need this."""
+    return ":".join(part.zfill(2) for part in mac.lower().split(":"))
+
+
+def _read_arp_table() -> list[tuple[str, str]]:
+    """Best-effort [(ip, normalized_mac), ...] from the OS's already-
+    populated ARP/neighbor cache. Purely read-only -- issues no network
+    traffic of its own, so it cannot look like scanning to anything
+    watching for that pattern. Tries `ip neigh` (Linux/Pi) then `arp -a`
+    (macOS/BSD); returns [] if neither is usable.
+    """
+    try:
+        out = subprocess.run(
+            ["ip", "neigh", "show"], capture_output=True, text=True, timeout=2
+        )
+        if out.returncode == 0 and out.stdout.strip():
+            results = []
+            for line in out.stdout.splitlines():
+                # e.g. "192.168.1.222 dev eth0 lladdr 4c:a1:61:3:cb:fc REACHABLE"
+                m = re.match(r"(\d+\.\d+\.\d+\.\d+)\s+.*lladdr\s+([0-9a-fA-F:]+)", line)
+                if m:
+                    results.append((m.group(1), _normalize_mac(m.group(2))))
+            if results:
+                return results
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    try:
+        # -n: numeric only, skip reverse-DNS hostname lookups. Without it,
+        # `arp -a` tries to resolve a hostname for every cached entry and
+        # can hang for seconds per entry with no local DNS for them --
+        # verified directly: it *timed out* at 2s with a fuller ARP table,
+        # then returned in 0.01s with -n added.
+        out = subprocess.run(["arp", "-a", "-n"], capture_output=True, text=True, timeout=5)
+        if out.returncode == 0:
+            results = []
+            for line in out.stdout.splitlines():
+                # e.g. "? (192.168.1.222) at 4c:a1:61:3:cb:fc on en0 ifscope [ethernet]"
+                m = re.match(r".*\((\d+\.\d+\.\d+\.\d+)\)\s+at\s+([0-9a-fA-F:]+)", line)
+                if m:
+                    results.append((m.group(1), _normalize_mac(m.group(2))))
+            if results:
+                return results
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    return []
+
+
+def _rainbird_arp_candidates() -> list[str]:
+    """IPs whose ARP-cached MAC matches a known Rain Bird vendor prefix."""
+    return [
+        ip
+        for ip, mac in _read_arp_table()
+        if any(mac.startswith(prefix) for prefix in _RAINBIRD_OUI_PREFIXES)
+    ]
 
 
 @dataclass(frozen=True)
@@ -225,7 +303,9 @@ async def _scan_ports(subnet: str) -> list[str]:
     return [h for h in results if h]
 
 
-async def _try_handshake(host: str, password: str) -> DiscoveredController | None:
+async def _try_handshake(
+    host: str, password: str, *, known_rainbird: bool = False
+) -> DiscoveredController | None:
     """Attempt the real Rain Bird protocol against one host.
 
     A clean auth rejection (wrong password, right device) still counts as
@@ -241,8 +321,16 @@ async def _try_handshake(host: str, password: str) -> DiscoveredController | Non
     this host, getting *any* response back here is itself a real signal, so
     it's surfaced as a low-confidence candidate instead of silently dropped
     -- silent dropping is exactly how a real controller can go "missing"
-    from results with zero diagnostic clue. Only a genuine failure to
-    connect/negotiate at all is excluded.
+    from results with zero diagnostic clue.
+
+    `known_rainbird=True` (this host's MAC matched Rain Bird's own OUI in the
+    ARP table -- see _rainbird_arp_candidates) means we already have
+    independent, definitive proof of what this device is. Verified directly
+    that this matters: a host phase 1's port probe *did* find got excluded
+    right here anyway because phase 2's longer-lived handshake attempt hit a
+    transient connection failure at that exact moment -- the same
+    flakiness, just showing up at a different stage. A confirmed-by-MAC
+    host is never excluded for that; only genuinely unidentified hosts are.
     """
     client = RainbirdClient(host, password)
     try:
@@ -261,6 +349,16 @@ async def _try_handshake(host: str, password: str) -> DiscoveredController | Non
         )
     except ControllerUnavailableError as err:
         if isinstance(err.__cause__, (RainbirdConnectionError, RainbirdCertificateError)):
+            if known_rainbird:
+                return DiscoveredController(
+                    host=host,
+                    password_ok=False,
+                    error=(
+                        "Rain Bird hardware confirmed by network address, but "
+                        f"couldn't complete a handshake just now ({err}). Likely "
+                        "busy or momentarily unreachable -- try again."
+                    ),
+                )
             return None  # genuinely couldn't connect/negotiate -- not Rain Bird, or offline
         return DiscoveredController(
             host=host,
@@ -296,6 +394,7 @@ async def discover(
 ) -> tuple[str, list[DiscoveredController]]:
     """Scan for Rain Bird controllers. Returns (subnet_scanned, candidates)."""
     subnet = subnet or guess_local_subnet()
+    network = ipaddress.ip_network(subnet, strict=False)
 
     web_hosts: set[str] = set()
     for pass_num in range(1, _SCAN_PASSES + 1):
@@ -307,11 +406,27 @@ async def discover(
             pass_num, _SCAN_PASSES, len(found), len(new),
         )
 
+    # Read-only ARP-vendor check, independent of the active probe above --
+    # catches a host the TCP scan missed, at zero extra network-scan risk.
+    arp_hits = [
+        ip for ip in _rainbird_arp_candidates()
+        if ipaddress.ip_address(ip) in network
+    ]
+    new_from_arp = set(arp_hits) - web_hosts
+    if new_from_arp:
+        _LOGGER.info(
+            "Discovery: %d host(s) found via Rain Bird MAC vendor match in "
+            "ARP table, missed by the port scan: %s",
+            len(new_from_arp), sorted(new_from_arp),
+        )
+    web_hosts |= new_from_arp
+    arp_confirmed = set(arp_hits)
+
     sem = asyncio.Semaphore(_HANDSHAKE_CONCURRENCY)
 
     async def attempt(h: str) -> DiscoveredController | None:
         async with sem:
-            return await _try_handshake(h, password)
+            return await _try_handshake(h, password, known_rainbird=h in arp_confirmed)
 
     results = await asyncio.gather(*(attempt(h) for h in web_hosts))
     candidates = [r for r in results if r is not None]
