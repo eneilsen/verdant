@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { DiscoverResult, Settings, SettingsUpdate, TestResult } from "../types";
 import { Toggle } from "./Toggle";
+import { Spinner } from "./Spinner";
 
 interface Props {
   onSaved: () => void;
@@ -173,50 +174,77 @@ export function SettingsView({ onSaved, onClose }: Props) {
           <button
             onClick={test}
             disabled={testing || demo}
-            className="rounded-xl border border-water-400/40 bg-water-500/15 px-4 py-2 text-sm font-medium text-water-300 transition hover:bg-water-500/25 disabled:opacity-50"
+            className="flex items-center gap-2 rounded-xl border border-water-400/40 bg-water-500/15 px-4 py-2 text-sm font-medium text-water-300 transition hover:bg-water-500/25 disabled:opacity-50"
           >
-            {testing ? "Testing…" : "Test connection"}
+            {testing && <Spinner className="h-4 w-4" />}
+            {testing ? "Testing connection…" : "Test connection"}
           </button>
           <button
             onClick={runDiscover}
             disabled={discovering || demo}
-            className="rounded-xl border border-white/10 bg-black/25 px-4 py-2 text-sm font-medium text-moss-100/80 transition hover:bg-black/40 disabled:opacity-50"
+            className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/25 px-4 py-2 text-sm font-medium text-moss-100/80 transition hover:bg-black/40 disabled:opacity-50"
           >
-            {discovering ? "Scanning network…" : "🔍 Discover on network"}
+            {discovering ? <Spinner className="h-4 w-4" /> : "🔍"}
+            {discovering ? "Scanning network…" : "Discover on network"}
           </button>
         </div>
 
         {result && (
           <div
-            className={`mt-3 rounded-xl border px-4 py-3 text-sm ${
+            className={`mt-3 flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${
               result.ok
                 ? "border-moss-400/40 bg-moss-500/15 text-moss-100"
                 : "border-clay-400/40 bg-clay-400/10 text-clay-400"
             }`}
           >
-            {result.ok ? (
-              <>
-                ✅ Connected to <b>{result.model}</b> — {result.max_zones} zones,{" "}
-                {result.programs} built-in programs.
-              </>
-            ) : (
-              <>❌ {result.error}</>
-            )}
+            <div className="flex-1">
+              {result.ok ? (
+                <>
+                  ✅ Connected to <b>{result.model}</b> — {result.max_zones} zones,{" "}
+                  {result.programs} built-in programs.
+                </>
+              ) : (
+                <>❌ {result.error}</>
+              )}
+            </div>
+            <button
+              onClick={() => setResult(null)}
+              aria-label="Dismiss"
+              className="shrink-0 rounded-full p-0.5 opacity-60 hover:bg-white/10 hover:opacity-100"
+            >
+              ✕
+            </button>
           </div>
         )}
 
         {discoverError && (
-          <p className="mt-3 rounded-xl border border-clay-400/40 bg-clay-400/10 px-4 py-3 text-sm text-clay-400">
-            ❌ {discoverError}
-          </p>
+          <div className="mt-3 flex items-start gap-3 rounded-xl border border-clay-400/40 bg-clay-400/10 px-4 py-3 text-sm text-clay-400">
+            <p className="flex-1">❌ {discoverError}</p>
+            <button
+              onClick={() => setDiscoverError(null)}
+              aria-label="Dismiss"
+              className="shrink-0 rounded-full p-0.5 opacity-60 hover:bg-white/10 hover:opacity-100"
+            >
+              ✕
+            </button>
+          </div>
         )}
 
         {discoverResult && (
           <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm">
-            <p className="text-xs text-moss-100/50">
-              Scanned {discoverResult.subnet}
-              {discoverResult.candidates.length === 0 && " — no Rain Bird controller found."}
-            </p>
+            <div className="flex items-start gap-3">
+              <p className="flex-1 text-xs text-moss-100/50">
+                Scanned {discoverResult.subnet}
+                {discoverResult.candidates.length === 0 && " — no Rain Bird controller found."}
+              </p>
+              <button
+                onClick={() => setDiscoverResult(null)}
+                aria-label="Dismiss"
+                className="shrink-0 rounded-full p-0.5 text-moss-100/60 opacity-60 hover:bg-white/10 hover:opacity-100"
+              >
+                ✕
+              </button>
+            </div>
             {discoverResult.candidates.length > 0 && (
               <div className="mt-2 space-y-2">
                 {discoverResult.candidates.map((c) => (
