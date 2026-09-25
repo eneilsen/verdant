@@ -24,7 +24,14 @@ import socket
 import subprocess
 from dataclasses import dataclass
 
-from app.rainbird.client import ControllerAuthError, ControllerError, RainbirdClient
+from pyrainbird.exceptions import RainbirdCertificateError, RainbirdConnectionError
+
+from app.rainbird.client import (
+    ControllerAuthError,
+    ControllerError,
+    ControllerUnavailableError,
+    RainbirdClient,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -181,6 +188,18 @@ async def _try_handshake(host: str, password: str) -> DiscoveredController | Non
     A clean auth rejection (wrong password, right device) still counts as
     "found a Rain Bird controller here" — it's the single most useful signal
     for pinpointing the IP even when the saved password is stale too.
+
+    pyrainbird only special-cases two HTTP statuses: 403 (wrong password) and
+    503 (busy). Any *other* status it gets back -- which some firmware uses
+    even for a bad password, and which is also what a busy device can look
+    like if its "busy" signal isn't literally 503 -- collapses into one
+    generic exception indistinguishable, by type alone, from "nothing is
+    there at all". Since phase 1 already proved a web server is listening on
+    this host, getting *any* response back here is itself a real signal, so
+    it's surfaced as a low-confidence candidate instead of silently dropped
+    -- silent dropping is exactly how a real controller can go "missing"
+    from results with zero diagnostic clue. Only a genuine failure to
+    connect/negotiate at all is excluded.
     """
     client = RainbirdClient(host, password)
     try:
@@ -197,8 +216,22 @@ async def _try_handshake(host: str, password: str) -> DiscoveredController | Non
             password_ok=False,
             error="Rain Bird device found, but this password was rejected",
         )
-    except (ControllerError, asyncio.TimeoutError):
-        return None  # not a Rain Bird device, or unreachable -- exclude
+    except ControllerUnavailableError as err:
+        if isinstance(err.__cause__, (RainbirdConnectionError, RainbirdCertificateError)):
+            return None  # genuinely couldn't connect/negotiate -- not Rain Bird, or offline
+        return DiscoveredController(
+            host=host,
+            password_ok=False,
+            error=f"Responded, but not cleanly recognized as Rain Bird ({err})",
+        )
+    except (ControllerError, asyncio.TimeoutError) as err:
+        # e.g. a NACK, or our own timeout budget exhausted -- still a real
+        # response/near-response worth showing, not a hard exclusion.
+        return DiscoveredController(
+            host=host,
+            password_ok=False,
+            error=f"Responded, but not cleanly recognized as Rain Bird ({err})",
+        )
     finally:
         await client.close()
 
