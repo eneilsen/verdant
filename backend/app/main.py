@@ -23,6 +23,7 @@ from app.api import (
     routes_backup,
     routes_control,
     routes_drip,
+    routes_logs,
     routes_schedules,
     routes_settings,
     routes_status,
@@ -31,10 +32,12 @@ from app.api import (
 )
 from app.core.config import get_settings
 from app.core.db import init_db
+from app.core.log_buffer import install_log_buffer
 from app.scheduler.engine import init_scheduler
 from app.services.controller_manager import init_manager
 
 logging.basicConfig(level=logging.INFO)
+install_log_buffer(level=logging.INFO)
 _LOGGER = logging.getLogger("verdant")
 
 settings = get_settings()
@@ -95,6 +98,7 @@ app.include_router(routes_schedules.router)
 app.include_router(routes_drip.router)
 app.include_router(routes_usage.router)
 app.include_router(routes_backup.router)
+app.include_router(routes_logs.router)
 
 # Serve the built frontend if present (production / Docker: the image copies
 # the Vite build to backend/static). In local dev there's no static dir --

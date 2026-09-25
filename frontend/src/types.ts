@@ -123,6 +123,16 @@ export interface CalibrationResult {
   zones_updated: number;
 }
 
+export type LogLevel = "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+
+export interface LogEntry {
+  seq: number;
+  time: string; // ISO
+  level: LogLevel;
+  logger: string;
+  message: string;
+}
+
 export interface Settings {
   controller_host: string | null;
   controller_password_set: boolean;

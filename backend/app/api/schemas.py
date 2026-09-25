@@ -176,6 +176,18 @@ class CalibrationResultRead(BaseModel):
     zones_updated: int
 
 
+class LogEntryRead(BaseModel):
+    seq: int
+    time: str
+    level: str
+    logger: str
+    message: str
+
+
+class LogsResponse(BaseModel):
+    entries: list[LogEntryRead]
+
+
 class QueueItemRead(BaseModel):
     schedule_id: int
     schedule_name: str

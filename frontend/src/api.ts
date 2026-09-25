@@ -4,6 +4,7 @@ import type {
   DiscoverResult,
   DripSegmentInput,
   DripSegmentsResponse,
+  LogEntry,
   QueueItem,
   Schedule,
   ScheduleInput,
@@ -131,4 +132,13 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     }).then((r) => json<BackupImportResult>(r)),
+
+  getLogs: (opts: { level?: string; q?: string; limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.level) params.set("level", opts.level);
+    if (opts.q) params.set("q", opts.q);
+    params.set("limit", String(opts.limit ?? 500));
+    return fetch(`/api/logs?${params}`).then((r) => json<{ entries: LogEntry[] }>(r));
+  },
+  clearLogs: () => fetch("/api/logs", { method: "DELETE" }).then((r) => json<{ ok: boolean }>(r)),
 };

@@ -8,6 +8,7 @@ import { ZoneConfigModal } from "./components/ZoneConfigModal";
 import { SettingsView } from "./components/SettingsView";
 import { SchedulesView } from "./components/SchedulesView";
 import { UsageView } from "./components/UsageView";
+import { LogsView } from "./components/LogsView";
 
 export function App() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -17,7 +18,9 @@ export function App() {
   const [configZone, setConfigZone] = useState<Zone | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [view, setView] = useState<"home" | "settings" | "schedules" | "usage">("home");
+  const [view, setView] = useState<"home" | "settings" | "schedules" | "usage" | "logs">(
+    "home",
+  );
   const activeRef = useRef<number | null>(null);
 
   const flash = (msg: string) => {
@@ -138,6 +141,14 @@ export function App() {
             📊 Usage
           </button>
           <button
+            onClick={() => setView(view === "logs" ? "home" : "logs")}
+            className={`rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
+              view === "logs" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
+            }`}
+          >
+            📋 Logs
+          </button>
+          <button
             onClick={() => setView(view === "settings" ? "home" : "settings")}
             className={`rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
               view === "settings" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
@@ -161,6 +172,8 @@ export function App() {
           <SchedulesView zones={zones} onFlash={flash} />
         ) : view === "usage" ? (
           <UsageView onFlash={flash} onGoToSettings={() => setView("settings")} />
+        ) : view === "logs" ? (
+          <LogsView onFlash={flash} />
         ) : (
         <>
         <StatusHero
