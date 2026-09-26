@@ -325,13 +325,17 @@ export function SettingsView({ onSaved, onClose }: Props) {
           );
         })()}
 
+      </div>
+
+      {/* Demo mode */}
+      <div className="glass mt-4 rounded-xl2 p-6">
+        <h3 className="font-display text-lg text-white">Demo mode</h3>
+        <p className="mt-1 text-sm text-moss-100/60">
+          Try the app with a simulated 12-zone controller — no hardware required. Turn
+          this off to connect to your real controller above.
+        </p>
         <div className="mt-4">
-          <Toggle
-            checked={demo}
-            onChange={setDemo}
-            label="Demo mode"
-            hint="Use a simulated 12-zone controller (no hardware). Turn off to use the real one above."
-          />
+          <Toggle checked={demo} onChange={setDemo} label="Use simulated controller" />
         </div>
       </div>
 
