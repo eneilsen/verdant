@@ -2,18 +2,24 @@ services:
   verdant:
     build: .
     restart: unless-stopped
-    ports:
-      # Change the left side if 8080 is already taken, e.g. "80:8000" for a
-      # bare http://<pi-ip>/ URL (works without root -- the docker daemon
-      # itself owns the privileged bind).
-      - "8080:8000"
-    # Network access to the LAN the controller lives on. On most home setups
-    # the container's default bridge network already reaches it (it's the
-    # same physical LAN as the host); if discovery/connection can't see the
-    # controller, uncomment the line below to use the host's network stack
-    # directly instead (Linux only -- not supported on Docker Desktop for
-    # Mac/Windows, which don't need it since dev doesn't run in Docker there).
-    # network_mode: host
+    # Host networking, not the default bridge: this app's entire job is
+    # scanning/reaching devices on the LAN (controller discovery via a port
+    # probe AND reading the ARP table for Rain Bird's MAC vendor prefix --
+    # see app/rainbird/discovery.py). Bridge mode puts the container on its
+    # own isolated virtual network segment -- outbound LAN connections
+    # mostly still work through Docker's NAT, but the ARP table inside the
+    # container reflects that virtual segment, not the Pi's real
+    # WiFi/Ethernet interface, so ARP-based detection would silently find
+    # nothing. Host mode shares the Pi's real network stack directly.
+    #
+    # Linux only (the Pi is Linux) -- not supported the same way on Docker
+    # Desktop for Mac/Windows, which don't need it anyway since dev doesn't
+    # run in Docker there.
+    #
+    # With host networking, `ports:` below is ignored by Docker -- the app
+    # is reachable directly at the port it binds to (8000, per the
+    # Dockerfile). Open http://<pi-ip>:8000
+    network_mode: host
     env_file:
       - .env # copy env.example -> .env and fill in controller/app secrets
     volumes:

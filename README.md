@@ -135,14 +135,19 @@ cp env.example .env    # fill in SECRET_KEY, and controller host/password if kno
 docker compose up -d --build
 ```
 
-Then open `http://<pi-ip>:8080` (change the port mapping in `docker-compose.yml` if you'd
-rather use `80:8000` for a bare `http://<pi-ip>/` URL). If the controller's host/password
-weren't set in `.env`, use Settings → **Discover on network** once the app is running.
+Then open `http://<pi-ip>:8000`. If the controller's host/password weren't set in `.env`,
+use Settings → **Discover on network** once the app is running.
 
 The SQLite database persists in a named Docker volume (`verdant-data`), so `docker compose
 up -d --build` to pick up updates never loses your zones, schedules, or run history.
 
-**Note on `network_mode: host`:** the container needs to reach the controller's LAN. The
-default bridge network works on most home setups (the Pi and the controller are on the
-same physical LAN either way); if discovery or connection can't see the controller, uncomment
-`network_mode: host` in `docker-compose.yml` (Linux only).
+**Why `network_mode: host` (not the default bridge networking):** this app's entire job
+is finding and reaching devices on the LAN — the controller-discovery port scan, and
+critically, reading the ARP table for Rain Bird's registered MAC vendor prefix (see
+`app/rainbird/discovery.py`). Docker's default bridge mode puts the container on its own
+isolated virtual network segment; outbound LAN connections mostly still work through
+Docker's NAT, but the ARP table *inside* the container reflects that virtual segment, not
+the Pi's real WiFi/Ethernet interface — so ARP-based detection would silently find
+nothing. Host networking shares the Pi's real network stack directly. Linux only (the Pi
+is Linux) — not needed on Docker Desktop for Mac/Windows, since dev doesn't run in Docker
+there anyway.
