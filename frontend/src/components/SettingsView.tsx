@@ -33,6 +33,7 @@ export function SettingsView({ onSaved, onClose }: Props) {
   const [discovering, setDiscovering] = useState(false);
   const [discoverResult, setDiscoverResult] = useState<DiscoverResult | null>(null);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [showOtherDevices, setShowOtherDevices] = useState(false);
 
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const [restoring, setRestoring] = useState(false);
@@ -64,6 +65,7 @@ export function SettingsView({ onSaved, onClose }: Props) {
     setDiscovering(true);
     setDiscoverResult(null);
     setDiscoverError(null);
+    setShowOtherDevices(false);
     try {
       setDiscoverResult(await api.discoverController(password || undefined));
     } catch (e) {
@@ -236,48 +238,92 @@ export function SettingsView({ onSaved, onClose }: Props) {
           </div>
         )}
 
-        {discoverResult && (
-          <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm">
-            <div className="flex items-start gap-3">
-              <p className="flex-1 text-xs text-moss-100/50">
-                Scanned {discoverResult.subnet}
-                {discoverResult.candidates.length === 0 && " — no Rain Bird controller found."}
-              </p>
-              <button
-                onClick={() => setDiscoverResult(null)}
-                aria-label="Dismiss"
-                className="shrink-0 rounded-full p-0.5 text-moss-100/60 opacity-60 hover:bg-white/10 hover:opacity-100"
-              >
-                ✕
-              </button>
-            </div>
-            {discoverResult.candidates.length > 0 && (
-              <div className="mt-2 space-y-2">
-                {discoverResult.candidates.map((c) => (
-                  <div
-                    key={c.host}
-                    className="flex items-center justify-between gap-3 rounded-lg bg-black/25 px-3 py-2"
-                  >
-                    <div>
-                      <p className="font-medium text-white">{c.host}</p>
-                      <p className="text-xs text-moss-100/60">
-                        {c.password_ok
-                          ? `✅ ${c.model_name} — ${c.max_zones} zones`
-                          : `⚠️ ${c.error}`}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => useDiscovered(c.host)}
-                      className="rounded-full bg-moss-500/20 px-3 py-1.5 text-xs font-medium text-moss-300 hover:bg-moss-500/30"
-                    >
-                      Use this IP
-                    </button>
-                  </div>
-                ))}
+        {discoverResult && (() => {
+          const matches = discoverResult.candidates.filter((c) => c.confidence !== "unlikely");
+          const others = discoverResult.candidates.filter((c) => c.confidence === "unlikely");
+          const sortedMatches = [...matches].sort((a, b) =>
+            a.confidence === b.confidence ? 0 : a.confidence === "connected" ? -1 : 1,
+          );
+          return (
+            <div className="mt-3 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm">
+              <div className="flex items-start gap-3">
+                <p className="flex-1 text-xs text-moss-100/50">
+                  Scanned {discoverResult.subnet}
+                  {discoverResult.candidates.length === 0 && " — nothing responded at all."}
+                  {discoverResult.candidates.length > 0 && matches.length === 0 &&
+                    " — no Rain Bird controller found."}
+                </p>
+                <button
+                  onClick={() => setDiscoverResult(null)}
+                  aria-label="Dismiss"
+                  className="shrink-0 rounded-full p-0.5 text-moss-100/60 opacity-60 hover:bg-white/10 hover:opacity-100"
+                >
+                  ✕
+                </button>
               </div>
-            )}
-          </div>
-        )}
+
+              {sortedMatches.length > 0 && (
+                <div className="mt-2 space-y-2">
+                  {sortedMatches.map((c) => {
+                    const connected = c.confidence === "connected";
+                    return (
+                      <div
+                        key={c.host}
+                        className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 ${
+                          connected
+                            ? "border border-moss-400/40 bg-moss-500/15"
+                            : "border border-water-400/30 bg-water-500/10"
+                        }`}
+                      >
+                        <div>
+                          <p className="flex items-center gap-1.5 font-medium text-white">
+                            {connected ? "✅" : "🎯"} {c.host}
+                          </p>
+                          <p className={`text-xs ${connected ? "text-moss-100/80" : "text-water-200/80"}`}>
+                            {connected
+                              ? `Connected — ${c.model_name}, ${c.max_zones} zones`
+                              : c.error}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => useDiscovered(c.host)}
+                          className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${
+                            connected
+                              ? "bg-moss-500/25 text-moss-300 hover:bg-moss-500/35"
+                              : "bg-water-500/20 text-water-300 hover:bg-water-500/30"
+                          }`}
+                        >
+                          Use this IP
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {others.length > 0 && (
+                <div className="mt-2">
+                  <button
+                    onClick={() => setShowOtherDevices((v) => !v)}
+                    className="text-xs text-moss-100/40 underline-offset-2 hover:text-moss-100/70 hover:underline"
+                  >
+                    {showOtherDevices ? "Hide" : "Show"} {others.length} other device
+                    {others.length === 1 ? "" : "s"} found (unlikely to be Rain Bird)
+                  </button>
+                  {showOtherDevices && (
+                    <div className="mt-2 space-y-1">
+                      {others.map((c) => (
+                        <p key={c.host} className="text-xs text-moss-100/40">
+                          {c.host} — {c.error}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         <div className="mt-4">
           <Toggle

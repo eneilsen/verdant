@@ -170,6 +170,11 @@ def _rainbird_arp_candidates() -> list[str]:
 class DiscoveredController:
     host: str
     password_ok: bool
+    # "connected"  -- password_ok, we're fully talking to it right now
+    # "confirmed"  -- definitely Rain Bird (clean 403, or matched its MAC
+    #                 vendor ID), even though this attempt didn't connect
+    # "unlikely"   -- just some other device that answered on 80/443
+    confidence: str = "unlikely"
     model_name: str | None = None
     max_zones: int | None = None
     error: str | None = None
@@ -333,11 +338,16 @@ async def _try_handshake(
     host is never excluded for that; only genuinely unidentified hosts are.
     """
     client = RainbirdClient(host, password)
+    busy_msg = (
+        "This is your Rain Bird controller, but it didn't respond in time -- "
+        "likely busy with another request. Try again."
+    )
     try:
         info = await asyncio.wait_for(client.connect(), _HANDSHAKE_TIMEOUT)
         return DiscoveredController(
             host=host,
             password_ok=True,
+            confidence="connected",
             model_name=info.model_name,
             max_zones=info.max_zones,
         )
@@ -345,33 +355,38 @@ async def _try_handshake(
         return DiscoveredController(
             host=host,
             password_ok=False,
-            error="Rain Bird device found, but this password was rejected",
+            confidence="confirmed",
+            error="This is a Rain Bird controller, but the password didn't match.",
         )
     except ControllerUnavailableError as err:
         if isinstance(err.__cause__, (RainbirdConnectionError, RainbirdCertificateError)):
             if known_rainbird:
                 return DiscoveredController(
-                    host=host,
-                    password_ok=False,
-                    error=(
-                        "Rain Bird hardware confirmed by network address, but "
-                        f"couldn't complete a handshake just now ({err}). Likely "
-                        "busy or momentarily unreachable -- try again."
-                    ),
+                    host=host, password_ok=False, confidence="confirmed", error=busy_msg
                 )
             return None  # genuinely couldn't connect/negotiate -- not Rain Bird, or offline
+        if known_rainbird:
+            return DiscoveredController(
+                host=host, password_ok=False, confidence="confirmed", error=busy_msg
+            )
         return DiscoveredController(
             host=host,
             password_ok=False,
-            error=f"Responded, but not cleanly recognized as Rain Bird ({err})",
+            confidence="unlikely",
+            error=f"Responded, but doesn't look like a Rain Bird controller ({err})",
         )
     except (ControllerError, asyncio.TimeoutError) as err:
         # e.g. a NACK, or our own timeout budget exhausted -- still a real
         # response/near-response worth showing, not a hard exclusion.
+        if known_rainbird:
+            return DiscoveredController(
+                host=host, password_ok=False, confidence="confirmed", error=busy_msg
+            )
         return DiscoveredController(
             host=host,
             password_ok=False,
-            error=f"Responded, but not cleanly recognized as Rain Bird ({err})",
+            confidence="unlikely",
+            error=f"Responded, but doesn't look like a Rain Bird controller ({err})",
         )
     finally:
         await client.close()

@@ -149,9 +149,12 @@ export interface SettingsUpdate {
   usage_tracking_enabled?: boolean;
 }
 
+export type DiscoveryConfidence = "connected" | "confirmed" | "unlikely";
+
 export interface DiscoveredController {
   host: string;
   password_ok: boolean;
+  confidence: DiscoveryConfidence;
   model_name: string | null;
   max_zones: number | null;
   error: string | null;

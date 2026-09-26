@@ -61,6 +61,7 @@ class DiscoverRequest(BaseModel):
 class DiscoveredControllerRead(BaseModel):
     host: str
     password_ok: bool
+    confidence: str = "unlikely"  # "connected" | "confirmed" | "unlikely"
     model_name: str | None = None
     max_zones: int | None = None
     error: str | None = None

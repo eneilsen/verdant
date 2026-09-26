@@ -68,6 +68,7 @@ async def discover_controller(req: DiscoverRequest) -> DiscoverResponse:
             DiscoveredControllerRead(
                 host=c.host,
                 password_ok=c.password_ok,
+                confidence=c.confidence,
                 model_name=c.model_name,
                 max_zones=c.max_zones,
                 error=c.error,
