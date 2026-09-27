@@ -254,7 +254,15 @@ export function SchedulesView({ zones, onFlash }: Props) {
         />
       )}
 
-      {showBuiltin && <BuiltinScheduleModal onClose={() => setShowBuiltin(false)} />}
+      {showBuiltin && (
+        <BuiltinScheduleModal
+          onClose={() => setShowBuiltin(false)}
+          onImported={(message) => {
+            load();
+            onFlash(message);
+          }}
+        />
+      )}
     </section>
   );
 }

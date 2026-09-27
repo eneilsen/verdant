@@ -193,6 +193,11 @@ export interface BackupImportResult {
   restored: Record<string, number>;
 }
 
+export interface BuiltinImportResult {
+  created: Schedule[];
+  skipped: string[];
+}
+
 export interface TestResult {
   ok: boolean;
   model?: string;

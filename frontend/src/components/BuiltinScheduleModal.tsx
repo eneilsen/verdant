@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { BuiltinProgram, BuiltinSchedule } from "../types";
+import type { BuiltinImportResult, BuiltinProgram, BuiltinSchedule } from "../types";
 import { Spinner } from "./Spinner";
 
 interface Props {
   onClose: () => void;
+  onImported: (message: string) => void;
 }
 
 const DAY_LABEL: Record<string, string> = {
@@ -31,10 +32,12 @@ function formatStartTime(hhmm: string): string {
   return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-export function BuiltinScheduleModal({ onClose }: Props) {
+export function BuiltinScheduleModal({ onClose, onImported }: Props) {
   const [schedule, setSchedule] = useState<BuiltinSchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<BuiltinImportResult | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -55,6 +58,39 @@ export function BuiltinScheduleModal({ onClose }: Props) {
       cancelled = true;
     };
   }, []);
+
+  async function doImport() {
+    if (
+      !window.confirm(
+        "Import Program A/B/C from the controller as new Verdant schedules?\n\n" +
+          "They'll be created DISABLED. The controller keeps running its own " +
+          "on-board programs independently -- if you don't turn those off in " +
+          "the Rain Bird app, enabling the imported copies here will water twice.",
+      )
+    ) {
+      return;
+    }
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const result = await api.importBuiltinSchedule();
+      if (result.created.length > 0) {
+        onImported(
+          `Imported ${result.created.length} schedule${result.created.length === 1 ? "" : "s"} ` +
+            `from the controller (disabled) — review and enable them on the Schedules list.`,
+        );
+        onClose();
+        return;
+      }
+      setImportResult(result);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  const configuredCount = schedule?.programs.filter((p) => p.configured).length ?? 0;
 
   return createPortal(
     <div
@@ -87,6 +123,17 @@ export function BuiltinScheduleModal({ onClose }: Props) {
         {error && !loading && (
           <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2.5 text-sm text-red-300">
             <span>❌ {error}</span>
+          </div>
+        )}
+
+        {importResult && (
+          <div className="mt-4 rounded-lg border border-water-400/30 bg-water-500/10 px-3 py-2.5 text-sm text-water-100">
+            <p>Nothing was imported — every configured program was skipped:</p>
+            <ul className="mt-1.5 list-inside list-disc text-xs text-water-100/70">
+              {importResult.skipped.map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -140,6 +187,17 @@ export function BuiltinScheduleModal({ onClose }: Props) {
                 )}
               </div>
             ))}
+
+            {configuredCount > 0 && (
+              <button
+                onClick={doImport}
+                disabled={importing}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-moss-500 to-water-500 py-2.5 text-sm font-semibold text-white shadow-lg transition hover:brightness-110 active:scale-95 disabled:opacity-60"
+              >
+                {importing && <Spinner className="h-4 w-4" />}
+                {importing ? "Importing…" : "⬇ Copy into Verdant as new schedules"}
+              </button>
+            )}
           </div>
         )}
       </div>

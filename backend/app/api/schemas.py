@@ -129,6 +129,11 @@ class ScheduleRead(BaseModel):
     next_run: str | None
 
 
+class BuiltinImportResult(BaseModel):
+    created: list[ScheduleRead]
+    skipped: list[str]
+
+
 class ZoneUsageRead(BaseModel):
     zone_number: int
     zone_name: str

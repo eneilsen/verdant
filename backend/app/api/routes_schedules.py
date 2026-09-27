@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from app.api.schemas import (
+    BuiltinImportResult,
     QueueItemRead,
     ScheduleCreate,
     ScheduleRead,
@@ -23,8 +24,10 @@ from app.api.schemas import (
 )
 from app.core.db import get_session
 from app.models import Schedule, ScheduleFrequency, ScheduleZone, Zone
+from app.rainbird.client import BuiltinProgram, ControllerError
 from app.scheduler.engine import get_scheduler
 from app.scheduler.rules import compute_next_run, days_to_mask, mask_to_days
+from app.services.controller_manager import get_manager
 from app.services.settings_service import get_effective
 from app.services.usage import estimate_run_gallons
 
@@ -160,6 +163,70 @@ def create_schedule(body: ScheduleCreate, session: Session = Depends(get_session
     session.commit()
     session.refresh(sched)
     return _to_read(session, sched)
+
+
+def _map_builtin_frequency(
+    p: BuiltinProgram,
+) -> tuple[ScheduleFrequency, list[str], int | None, str | None]:
+    """Map a controller program's frequency to Verdant's own schedule fields."""
+    if p.frequency == "cyclic":
+        anchor = datetime.now(_tz()).strftime("%Y-%m-%d")
+        return ScheduleFrequency.INTERVAL, [], p.interval_days or 1, anchor
+    if p.frequency == "odd":
+        return ScheduleFrequency.ODD, [], None, None
+    if p.frequency == "even":
+        return ScheduleFrequency.EVEN, [], None, None
+    return ScheduleFrequency.DAYS_OF_WEEK, p.days_of_week, None, None
+
+
+@router.post("/import-builtin", response_model=BuiltinImportResult)
+async def import_builtin_schedule(session: Session = Depends(get_session)) -> BuiltinImportResult:
+    """Copy the controller's own Programs A/B/C into Verdant schedules.
+
+    Imported schedules are created disabled: the controller keeps running its
+    on-board programs independently of Verdant, so enabling both at once
+    would double-water. A program with multiple start times becomes one
+    Verdant schedule per start time (each runs the full zone sequence), since
+    Verdant schedules only have a single start time.
+    """
+    try:
+        programs = await get_manager().read_builtin_schedule()
+    except ControllerError as err:
+        raise HTTPException(status_code=503, detail=str(err)) from err
+
+    known_zones = {z.number for z in session.exec(select(Zone)).all()}
+    created: list[ScheduleRead] = []
+    skipped: list[str] = []
+
+    for p in programs:
+        if not p.configured:
+            continue
+        zones_in = [
+            ScheduleZoneIn(zone_number=zd.zone, duration_minutes=zd.minutes)
+            for zd in p.zone_durations
+            if zd.zone in known_zones and zd.minutes >= 1
+        ]
+        frequency, days, interval_days, anchor_date = _map_builtin_frequency(p)
+        for start in p.starts:
+            suffix = f" ({start})" if len(p.starts) > 1 else ""
+            body = ScheduleCreate(
+                name=f"{p.name} (imported){suffix}",
+                enabled=False,
+                start_time=start,
+                frequency=frequency,
+                days=days,
+                interval_days=interval_days,
+                anchor_date=anchor_date,
+                seasonal_adjust_pct=100,
+                skip_if_rain=True,
+                zones=zones_in,
+            )
+            try:
+                created.append(create_schedule(body, session))
+            except HTTPException as err:
+                skipped.append(f"{p.name}{suffix}: {err.detail}")
+
+    return BuiltinImportResult(created=created, skipped=skipped)
 
 
 @router.patch("/{schedule_id}", response_model=ScheduleRead)

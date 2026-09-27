@@ -280,7 +280,7 @@ export function App() {
       )}
 
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 animate-rise rounded-full border border-white/10 bg-moss-900/90 px-5 py-2.5 text-sm text-moss-50 shadow-xl backdrop-blur">
+        <div className="fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 animate-rise rounded-full border border-white/10 bg-moss-900/90 px-5 py-2.5 text-sm text-moss-50 shadow-xl backdrop-blur">
           {toast}
         </div>
       )}
