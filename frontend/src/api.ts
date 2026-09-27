@@ -1,5 +1,6 @@
 import type {
   BackupImportResult,
+  BuiltinSchedule,
   CalibrationResult,
   DiscoverResult,
   DripSegmentInput,
@@ -96,6 +97,8 @@ export const api = {
       json<{ ok: boolean }>(r),
     ),
   getQueue: () => fetch("/api/schedules/queue").then((r) => json<QueueItem[]>(r)),
+  getBuiltinSchedule: () =>
+    fetch("/api/control/builtin-schedule").then((r) => json<BuiltinSchedule>(r)),
 
   getDripSegments: (zoneNumber: number) =>
     fetch(`/api/zones/${zoneNumber}/drip-segments`).then((r) =>

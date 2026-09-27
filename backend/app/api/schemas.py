@@ -215,6 +215,29 @@ class DripSegmentsResponse(BaseModel):
     total_gph: float
 
 
+class BuiltinZoneDurationRead(BaseModel):
+    zone: int
+    zone_name: str
+    minutes: int
+
+
+class BuiltinProgramRead(BaseModel):
+    program: int
+    name: str
+    configured: bool
+    frequency: str
+    days_of_week: list[str]
+    interval_days: int | None
+    starts: list[str]
+    zone_durations: list[BuiltinZoneDurationRead]
+    total_minutes: int
+
+
+class BuiltinScheduleRead(BaseModel):
+    programs: list[BuiltinProgramRead]
+    rain_delay_days: int
+
+
 class ZoneReadout(BaseModel):
     """Zone plus its resolved flow rate, for the UI."""
 

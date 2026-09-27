@@ -165,6 +165,29 @@ export interface DiscoverResult {
   candidates: DiscoveredController[];
 }
 
+export interface BuiltinZoneDuration {
+  zone: number;
+  zone_name: string;
+  minutes: number;
+}
+
+export interface BuiltinProgram {
+  program: number;
+  name: string;
+  configured: boolean;
+  frequency: "custom" | "cyclic" | "odd" | "even";
+  days_of_week: string[];
+  interval_days: number | null;
+  starts: string[]; // ["06:00", ...]
+  zone_durations: BuiltinZoneDuration[];
+  total_minutes: number;
+}
+
+export interface BuiltinSchedule {
+  programs: BuiltinProgram[];
+  rain_delay_days: number;
+}
+
 export interface BackupImportResult {
   ok: boolean;
   restored: Record<string, number>;

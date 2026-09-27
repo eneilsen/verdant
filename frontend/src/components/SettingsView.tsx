@@ -34,6 +34,7 @@ export function SettingsView({ onSaved, onClose }: Props) {
   const [discoverResult, setDiscoverResult] = useState<DiscoverResult | null>(null);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [showOtherDevices, setShowOtherDevices] = useState(false);
+  const [applyingHost, setApplyingHost] = useState<string | null>(null);
 
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const [restoring, setRestoring] = useState(false);
@@ -75,9 +76,15 @@ export function SettingsView({ onSaved, onClose }: Props) {
     }
   }
 
-  function useDiscovered(candidateHost: string) {
+  async function useDiscovered(candidateHost: string) {
     setHost(candidateHost);
-    setDiscoverResult(null);
+    setApplyingHost(candidateHost);
+    try {
+      await save(candidateHost);
+      setDiscoverResult(null);
+    } finally {
+      setApplyingHost(null);
+    }
   }
 
   async function handleRestoreFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -110,11 +117,11 @@ export function SettingsView({ onSaved, onClose }: Props) {
     }
   }
 
-  async function save() {
+  async function save(hostOverride?: string) {
     setSaving(true);
     try {
       const update: SettingsUpdate = {
-        controller_host: host || null,
+        controller_host: (hostOverride ?? host) || null,
         demo_mode: demo,
         timezone,
         usage_tracking_enabled: usage,
@@ -287,13 +294,15 @@ export function SettingsView({ onSaved, onClose }: Props) {
                         </div>
                         <button
                           onClick={() => useDiscovered(c.host)}
-                          className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${
+                          disabled={applyingHost === c.host}
+                          className={`shrink-0 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium disabled:opacity-70 ${
                             connected
                               ? "bg-moss-500/25 text-moss-300 hover:bg-moss-500/35"
                               : "bg-water-500/20 text-water-300 hover:bg-water-500/30"
                           }`}
                         >
-                          Use this IP
+                          {applyingHost === c.host && <Spinner className="h-3 w-3" />}
+                          {applyingHost === c.host ? "Saving…" : "Use this IP"}
                         </button>
                       </div>
                     );
@@ -415,7 +424,7 @@ export function SettingsView({ onSaved, onClose }: Props) {
       </div>
 
       <button
-        onClick={save}
+        onClick={() => save()}
         disabled={saving}
         className="mt-5 w-full rounded-xl bg-gradient-to-r from-moss-500 to-water-500 py-3 font-semibold text-white shadow-lg transition hover:brightness-110 active:scale-95 disabled:opacity-50"
       >

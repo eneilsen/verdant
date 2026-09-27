@@ -245,6 +245,11 @@ class ControllerManager:
                 session.add(run)
             session.commit()
 
+    async def read_builtin_schedule(self):
+        """Read the controller's own Program A/B/C schedule (local, read-only)."""
+        client = await self._require_client()
+        return await client.read_builtin_schedule()
+
     async def poll_once(self) -> None:
         """Called on the poll loop: refresh status and auto-close finished runs."""
         status = await self.refresh_status()

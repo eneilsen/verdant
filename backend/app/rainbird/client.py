@@ -68,6 +68,27 @@ class ControllerInfo:
 
 
 @dataclass(frozen=True)
+class BuiltinZoneDuration:
+    zone: int  # 1-based, matches Verdant's own zone numbering
+    minutes: int
+
+
+@dataclass(frozen=True)
+class BuiltinProgram:
+    """One of the controller's own on-board programs (A/B/C on the ESP-TM2)."""
+
+    program: int  # 0-based index as pyrainbird reports it
+    name: str  # "Program A"
+    configured: bool  # has at least one start time and one zone duration
+    frequency: str  # "custom" | "cyclic" | "odd" | "even"
+    days_of_week: list[str]  # ["mon","wed","fri"] -- only set for "custom"
+    interval_days: int | None  # only set for "cyclic"
+    starts: list[str]  # ["06:00", "18:30"]
+    zone_durations: list[BuiltinZoneDuration]
+    total_minutes: int
+
+
+@dataclass(frozen=True)
 class ControllerStatus:
     """A snapshot of 'what is happening right now'."""
 
@@ -294,10 +315,34 @@ class RainbirdClient:
 
     # -- importing existing on-controller schedules -------------------------
 
-    async def read_builtin_schedule(self):
-        """Read the controller's A/B/C programs (for one-time import).
+    async def read_builtin_schedule(self) -> list[BuiltinProgram]:
+        """Read the controller's own A/B/C programs, straight off the device.
 
-        Returns pyrainbird's `Schedule` object. This is a heavy call (many
-        serial commands) — only used during setup/import, never in a loop.
+        Heavy call (many serial commands) -- only for on-demand viewing,
+        never polled. Converts pyrainbird's `Schedule`/`Program` dataclasses
+        into our own small shapes so they don't leak upward.
         """
-        return await self._call(lambda: self._controller.get_schedule())
+        schedule = await self._call(lambda: self._controller.get_schedule())
+        programs: list[BuiltinProgram] = []
+        for p in schedule.programs:
+            starts = sorted(p.starts)
+            durations = [
+                BuiltinZoneDuration(zone=zd.zone + 1, minutes=int(zd.duration.total_seconds() // 60))
+                for zd in p.durations
+                if zd.duration.total_seconds() > 0
+            ]
+            days = sorted(p.days_of_week, key=lambda d: (d.value - 1) % 7)
+            programs.append(
+                BuiltinProgram(
+                    program=p.program,
+                    name=f"Program {chr(ord('A') + p.program)}",
+                    configured=bool(starts) and bool(durations),
+                    frequency=p.frequency.name.lower(),
+                    days_of_week=[d.name[:3].lower() for d in days],
+                    interval_days=p.period,
+                    starts=[t.strftime("%H:%M") for t in starts],
+                    zone_durations=durations,
+                    total_minutes=int(p.duration.total_seconds() // 60),
+                )
+            )
+        return programs

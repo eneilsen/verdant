@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import time
 
-from app.rainbird.client import ControllerInfo, ControllerStatus
+from app.rainbird.client import (
+    BuiltinProgram,
+    BuiltinZoneDuration,
+    ControllerInfo,
+    ControllerStatus,
+)
 
 
 class FakeController:
@@ -72,3 +77,45 @@ class FakeController:
 
     async def set_rain_delay(self, days: int) -> None:
         self._rain_delay = max(0, days)
+
+    async def read_builtin_schedule(self) -> list[BuiltinProgram]:
+        """Sample on-board schedule so the demo has something to show."""
+        return [
+            BuiltinProgram(
+                program=0,
+                name="Program A",
+                configured=True,
+                frequency="custom",
+                days_of_week=["mon", "wed", "fri"],
+                interval_days=None,
+                starts=["06:00"],
+                zone_durations=[
+                    BuiltinZoneDuration(zone=1, minutes=10),
+                    BuiltinZoneDuration(zone=2, minutes=10),
+                    BuiltinZoneDuration(zone=3, minutes=15),
+                ],
+                total_minutes=35,
+            ),
+            BuiltinProgram(
+                program=1,
+                name="Program B",
+                configured=True,
+                frequency="cyclic",
+                days_of_week=[],
+                interval_days=3,
+                starts=["18:30"],
+                zone_durations=[BuiltinZoneDuration(zone=9, minutes=60)],
+                total_minutes=60,
+            ),
+            BuiltinProgram(
+                program=2,
+                name="Program C",
+                configured=False,
+                frequency="custom",
+                days_of_week=[],
+                interval_days=None,
+                starts=[],
+                zone_durations=[],
+                total_minutes=0,
+            ),
+        ]

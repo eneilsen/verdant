@@ -119,8 +119,16 @@ export function App() {
       <Droplets />
       <main className="mx-auto max-w-5xl px-4 py-6 sm:py-10">
         <nav className="mb-4 flex items-center justify-end gap-2">
+          <button
+            onClick={() => setView("home")}
+            className={`mr-auto rounded-full border border-white/10 px-4 py-2 text-sm transition hover:bg-black/40 ${
+              view === "home" ? "bg-black/40 text-white" : "bg-black/20 text-moss-100/80"
+            }`}
+          >
+            🏠 Home
+          </button>
           {status?.demo_mode && (
-            <span className="mr-auto rounded-full bg-sun-400/20 px-3 py-1 text-xs font-medium text-sun-400">
+            <span className="rounded-full bg-sun-400/20 px-3 py-1 text-xs font-medium text-sun-400">
               demo mode
             </span>
           )}

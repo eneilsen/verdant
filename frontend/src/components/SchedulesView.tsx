@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import type { Schedule, ScheduleInput, QueueItem, Zone } from "../types";
+import { BuiltinScheduleModal } from "./BuiltinScheduleModal";
 import { ScheduleEditorModal } from "./ScheduleEditorModal";
 import { Toggle } from "./Toggle";
 
@@ -44,6 +45,7 @@ export function SchedulesView({ zones, onFlash }: Props) {
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [editing, setEditing] = useState<Schedule | null>(null);
   const [creating, setCreating] = useState(false);
+  const [showBuiltin, setShowBuiltin] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -126,12 +128,20 @@ export function SchedulesView({ zones, onFlash }: Props) {
     <section className="animate-rise">
       <div className="flex items-center justify-between">
         <h2 className="font-display text-2xl text-white">Schedules</h2>
-        <button
-          onClick={() => setCreating(true)}
-          className="rounded-full bg-gradient-to-r from-moss-500 to-water-500 px-4 py-2 text-sm font-semibold text-white shadow-lg transition hover:brightness-110 active:scale-95"
-        >
-          + New schedule
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowBuiltin(true)}
+            className="rounded-full border border-white/10 bg-black/20 px-4 py-2 text-sm text-moss-100/80 transition hover:bg-black/40"
+          >
+            🌧 Rain Bird's schedule
+          </button>
+          <button
+            onClick={() => setCreating(true)}
+            className="rounded-full bg-gradient-to-r from-moss-500 to-water-500 px-4 py-2 text-sm font-semibold text-white shadow-lg transition hover:brightness-110 active:scale-95"
+          >
+            + New schedule
+          </button>
+        </div>
       </div>
 
       {queue.length > 0 && (
@@ -243,6 +253,8 @@ export function SchedulesView({ zones, onFlash }: Props) {
           onSave={handleSave}
         />
       )}
+
+      {showBuiltin && <BuiltinScheduleModal onClose={() => setShowBuiltin(false)} />}
     </section>
   );
 }
